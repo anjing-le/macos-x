@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real signed private Sparkle preparation + cancel-on-quit; no installation or GUI."""
-import functools, http.server, json, os, pathlib, plistlib, shutil, signal, subprocess, tempfile, threading, time, uuid
+import functools, http.server, json, os, pathlib, plistlib, re, shutil, signal, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 repo = pathlib.Path(__file__).resolve().parents[1]
 framework = repo/'.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64'
 sign = repo/'.build/artifacts/sparkle/Sparkle/bin/sign_update'
@@ -8,6 +8,11 @@ subprocess.run(['swift','build','--disable-keychain','--target','MacOSXCore'],cw
 binary = pathlib.Path(subprocess.check_output(['swift','build','--disable-keychain','--show-bin-path'],cwd=repo,text=True).strip())
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
+    def send_head(self):
+        path=urllib.parse.urlsplit(self.path).path
+        if not re.fullmatch(r'/cc\.anjing\.sparkle-lifecycle\.fixture\.[0-9a-f]{32}/(?:appcast\.xml|update\.zip)',path):
+            self.send_error(404);return None
+        return super().send_head()
     def do_GET(self):
         print("Private loopback request:", self.path, flush=True); super().do_GET()
 with tempfile.TemporaryDirectory(prefix='macos-x-private-sparkle-') as tmp:
@@ -23,6 +28,11 @@ with tempfile.TemporaryDirectory(prefix='macos-x-private-sparkle-') as tmp:
     server = http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(QuietHandler,directory=str(root)))
     thread = threading.Thread(target=server.serve_forever,daemon=True); thread.start()
     try:
+        for hidden in ['/key','/public','/Keys.swift','/']:
+            try:
+                urllib.request.urlopen(f'http://127.0.0.1:{server.server_port}'+hidden,timeout=5)
+                raise AssertionError('Private test files were exposed')
+            except urllib.error.HTTPError as error:assert error.code==404
         for tampered in [False,True]:
             identifier='cc.anjing.sparkle-lifecycle.fixture.'+uuid.uuid4().hex
             case = root/identifier;case.mkdir()
