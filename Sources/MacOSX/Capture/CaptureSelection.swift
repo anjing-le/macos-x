@@ -51,6 +51,7 @@ import os
     var onEditorCancel: (() -> Void)?
     var onAdjustmentStarted: (() -> Void)?
     var onSelectionTranslated: ((CGSize) -> Void)?
+    var hasSession: Bool { !panels.isEmpty || completion != nil }
     private var acceptsInput = false
     private var mode: Mode = .screenshot
     private var recordingControls: NSPanel?

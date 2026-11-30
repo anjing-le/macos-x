@@ -1,3 +1,4 @@
+import MacOSXCore
 import AppKit
 import OSLog
 import Sparkle
@@ -9,15 +10,31 @@ final class UpdateController: NSObject, SPUUpdaterDelegate {
     private let logger = Logger(subsystem: "cc.anjing.macos-x", category: "updates")
     private var updater: SPUUpdater?
     private let configuration: [String: Any]
-    private let driver = UpdateUserDriver()
-    private(set) var hasAvailableUpdate = false
-    var onAvailabilityChanged: ((Bool) -> Void)?
+    private let driver: UpdateUserDriver
+    private let defaults: UserDefaults
+    private static let receiptKey = "updates.pendingExplicitInstall.v1"
+    private let quitGracePeriod: TimeInterval
+    private(set) var status: UpdateStatus = .idle
+    var onStatusChanged: ((UpdateStatus) -> Void)?
+    private var quitCompletion: ((Bool) -> Void)?
+    private var quitTimeout: DispatchWorkItem?
+    var restartBlockReason: () -> String? {
+        get { driver.restartBlockReason }
+        set { driver.restartBlockReason = newValue }
+    }
+    var installationApproved: Bool { driver.installationApproved }
+    func showBlockedRestart(_ reason: String) { driver.showBlockedRestart(reason) }
 
-    init(configuration: [String: Any] = Bundle.main.infoDictionary ?? [:]) {
-        self.configuration = configuration
+    init(configuration: [String: Any] = Bundle.main.infoDictionary ?? [:], driver: UpdateUserDriver? = nil, defaults: UserDefaults = .standard, quitGracePeriod: TimeInterval = 30) {
+        self.configuration = configuration; self.defaults = defaults
+        self.driver = driver ?? UpdateUserDriver(); self.quitGracePeriod = max(0.01, min(30, quitGracePeriod))
         super.init()
-        driver.onAvailabilityChanged = { [weak self] available in
-            self?.setAvailable(available)
+        self.driver.onInstallAuthorized = { [weak self] receipt in
+            guard let self, let data = try? JSONEncoder().encode(receipt) else { return }
+            self.defaults.set(data, forKey: Self.receiptKey)
+        }
+        self.driver.onStatusChanged = { [weak self] status in
+            guard let self else { return }; self.status = status; self.onStatusChanged?(status)
         }
     }
 
@@ -27,7 +44,7 @@ final class UpdateController: NSObject, SPUUpdaterDelegate {
     }
 
     var canCheckForUpdates: Bool {
-        updater?.canCheckForUpdates ?? false
+        status.readyVersion != nil || (updater?.canCheckForUpdates ?? false)
     }
 
     func start() {
@@ -48,6 +65,14 @@ final class UpdateController: NSObject, SPUUpdaterDelegate {
               info["SUAllowsAutomaticUpdates"] as? Bool == false else {
             logger.error("Invalid update configuration; updater will remain disabled.")
             return
+        }
+        if let data = defaults.data(forKey: Self.receiptKey), data.count <= 1024,
+           let receipt = try? JSONDecoder().decode(UpdateInstallReceipt.self, from: data) {
+            if receipt.isSatisfied(by: info["CFBundleVersion"] as? String ?? "") {
+                defaults.removeObject(forKey: Self.receiptKey)
+            } else {
+                status = .retry(receipt.version); onStatusChanged?(status)
+            }
         }
         let created = SPUUpdater(hostBundle: .main, applicationBundle: .main,
                                  userDriver: driver, delegate: self)
@@ -72,17 +97,32 @@ final class UpdateController: NSObject, SPUUpdaterDelegate {
         configuration["SUFeedURL"] as? String
     }
 
-    private func setAvailable(_ available: Bool) {
-        guard hasAvailableUpdate != available else { return }
-        hasAvailableUpdate = available
-        onAvailabilityChanged?(available)
+    func prepareForApplicationQuit(_ completion: @escaping (Bool) -> Void) {
+        guard !installationApproved, updater?.sessionInProgress == true else { completion(true); return }
+        guard quitCompletion == nil else { completion(false); return }
+        quitCompletion = completion
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, let completion = self.quitCompletion else { return }
+            self.quitCompletion = nil; self.driver.cancelApplicationQuit()
+            completion(false); self.driver.showQuitPreparationFailure()
+        }
+        quitTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + quitGracePeriod, execute: timeout)
+        driver.cancelForApplicationQuit()
+    }
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        driver.finishUpdateCycle()
+        quitTimeout?.cancel(); quitTimeout = nil
+        let completion = quitCompletion; quitCompletion = nil
+        // Finish Sparkle's abort/connection cleanup before allowing the host to exit.
+        DispatchQueue.main.async { completion?(true) }
     }
 
-    // Scheduled "no update" results may not be sent to the user driver.
-    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) { setAvailable(false) }
-
-    @objc func checkForUpdates(_ sender: Any?) {
+    func activateUpdate(allowRestart: Bool) {
         guard canCheckForUpdates else { return }
-        updater?.checkForUpdates()
+        if status.readyVersion != nil {
+            if allowRestart { driver.restartIfReady() } else { driver.offerPreparedUpdate() }
+        }
+        else { updater?.checkForUpdates() }
     }
 }

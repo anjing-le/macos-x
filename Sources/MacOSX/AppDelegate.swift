@@ -2,16 +2,19 @@ import MacOSXCore
 import AppKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     private let updates = UpdateController()
     private let modules = ModuleCoordinator()
     private var client: ToolboxWindowController?
     private var about: AboutWindowController?
+    private let termination = DeferredTermination()
+    private var appUpdateItem: NSMenuItem?
+    private var appUpdateIntent = UpdateMenuIntent()
     private lazy var menuBar = MenuBarController(
         onOpen: { [weak self] in self?.modules.dismissMenuBarDrawer(); self?.showClient() },
-        onCheckUpdates: { [weak self] in self?.checkUpdates() },
+        onCheckUpdates: { [weak self] intent in self?.updates.activateUpdate(allowRestart: intent) },
         canCheckUpdates: { [weak self] in self?.updates.canCheckForUpdates ?? false },
-        onQuit: { NSApp.terminate(nil) }
+        onQuit: { [weak self] in self?.quitApplication() }
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -29,7 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         modules.menuBarCoveredEvent = { [weak self] in self?.menuBar.handleClick($0, now: $0.timestamp) }
         menuBar.onHover = { [weak self] frame, inside in self?.modules.menuBarHover(frame, inside: inside) }
         menuBar.onSingleClick = { [weak self] in self?.modules.menuBarClick() }
-        updates.onAvailabilityChanged = { [weak self] available in self?.client?.setUpdateAvailable(available) }
+        updates.onStatusChanged = { [weak self] status in
+            self?.client?.setUpdateStatus(status); self?.menuBar.setUpdateStatus(status)
+            self?.appUpdateIntent.receive(status); self?.refreshAppUpdateCommand()
+        }
+        updates.restartBlockReason = { [weak self] in self?.modules.updateRestartBlockReason }
         updates.presentationWindow = { [weak self] in self?.client?.window }
         updates.start()
         prepareClient()
@@ -45,7 +52,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillTerminate(_ notification: Notification) { menuBar.stop(); modules.stop() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        modules.prepareToTerminate { sender.reply(toApplicationShouldTerminate: true) }
+        guard !termination.isPending else { return .terminateLater }
+        if updates.installationApproved, let reason = modules.updateRestartBlockReason {
+            updates.showBlockedRestart(reason); return .terminateCancel
+        }
+        termination.request(prepare: updates.prepareForApplicationQuit,
+                            cleanup: modules.prepareToTerminate,
+                            reply: { sender.reply(toApplicationShouldTerminate: $0) })
         return .terminateLater
     }
 
@@ -53,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if client == nil {
             client = ToolboxWindowController(
                 modules: modules,
-                onCheckUpdates: { [weak self] in self?.checkUpdates() },
+                onCheckUpdates: { [weak self] in self?.updates.activateUpdate(allowRestart: true) },
                 canCheckUpdates: { [weak self] in self?.updates.canCheckForUpdates ?? false }
             )
         }
@@ -61,23 +74,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func showClient() {
         prepareClient()
-        client?.setUpdateAvailable(updates.hasAvailableUpdate)
+        client?.setUpdateStatus(updates.status)
         client?.present()
     }
 
     private func buildMenu() {
         let menuBar = NSMenu()
         let appItem = NSMenuItem()
-        let appMenu = NSMenu(title: "macos-x")
+        let appMenu = NSMenu(title: "macos-x"); appMenu.delegate = self
         let about = NSMenuItem(title: AppLanguage.text("关于 macos-x"), action: #selector(showAbout), keyEquivalent: "")
         about.target = self; appMenu.addItem(about)
         appMenu.addItem(.separator())
         let update = NSMenuItem(title: AppLanguage.text("检查更新…"), action: #selector(checkUpdates), keyEquivalent: "")
-        update.target = self
+        update.target = self; appUpdateItem = update
         appMenu.addItem(update)
         appMenu.addItem(.separator())
-        let quit = NSMenuItem(title: AppLanguage.text("退出 macos-x"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        quit.target = NSApp
+        let quit = NSMenuItem(title: AppLanguage.text("退出 macos-x"), action: #selector(quitApplication), keyEquivalent: "q")
+        quit.target = self
         appMenu.addItem(quit)
         appItem.submenu = appMenu
         menuBar.addItem(appItem)
@@ -105,9 +118,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         about?.present()
     }
 
-    @objc private func checkUpdates() { updates.checkForUpdates(self) }
+    @objc private func quitApplication() {
+        // Do not enter AppKit's terminateLater nested loop from a main-dispatch
+        // block: cleanup callbacks also need the main dispatch queue to run.
+        RunLoop.main.perform(inModes: [.default, .modalPanel, .eventTracking]) { NSApp.terminate(nil) }
+    }
+
+    private func refreshAppUpdateCommand() {
+        appUpdateItem?.title = appUpdateIntent.displayStatus.menuTitle
+        appUpdateItem?.menu?.update()
+    }
+    func menuWillOpen(_ menu: NSMenu) { appUpdateIntent.beginTracking(); refreshAppUpdateCommand() }
+    func menuDidClose(_ menu: NSMenu) { appUpdateIntent.endTracking(); refreshAppUpdateCommand() }
+    @objc private func checkUpdates() { guard appUpdateIntent.canActivate else { return }; updates.activateUpdate(allowRestart: appUpdateIntent.allowsRestart) }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action == #selector(checkUpdates) ? updates.canCheckForUpdates : true
+        menuItem.action == #selector(checkUpdates) ? (appUpdateIntent.canActivate && updates.canCheckForUpdates) : true
     }
 }

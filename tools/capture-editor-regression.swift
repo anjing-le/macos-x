@@ -19,10 +19,12 @@ import AppKit
     static func verifyGroupVisibilityJourney(image:CGImage) {
         let pins=CapturePins(), entry=VisibilityPinFixture(image:image)
         pins.entries=[entry]
+        precondition(pins.hasUpdateSensitiveContent, "pinned contents must not be discarded by an update restart")
         precondition(!entry.window.isVisible && entry.isVisible,"An edited pin can be visible while its base window is hidden")
         pins.toggleAll(); precondition(!entry.isVisible,"Group toggle hides edited pins instead of opening duplicate base windows")
         pins.toggleAll(); precondition(entry.isVisible)
         pins.closeAll()
+        precondition(!pins.hasUpdateSensitiveContent, "explicitly closing pins releases the restart guard")
     }
 }
 

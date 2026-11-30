@@ -22,6 +22,7 @@ final class CapturePins {
         }
     }
     var count: Int { entries.count }
+    var hasUpdateSensitiveContent: Bool { !entries.isEmpty || !pending.isEmpty || adding }
     var canAdd: Bool { entries.count + pending.count + (adding ? 1 : 0) < 8 }
 
     func add(_ image: CGImage, at frame: CGRect? = nil, onPresent: ((Bool) -> Void)? = nil) {

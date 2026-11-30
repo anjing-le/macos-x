@@ -1,6 +1,24 @@
 import AppKit
 
 @MainActor private extension MenuBarController {
+    func verifyUpdateCommand() {
+        let entry = menu.items.first { $0.action == #selector(checkUpdates) }!
+        setUpdateStatus(.ready("1.2.3"))
+        precondition(entry.title == AppLanguage.text("重启并更新至 {0}", "1.2.3"), "restart cannot hide behind a check/download label")
+        setUpdateStatus(.preparing)
+        precondition(entry.title == AppLanguage.text("正在准备更新…"))
+        setUpdateStatus(.idle)
+        precondition(entry.title == AppLanguage.text("检查更新…"))
+        menuWillOpen(menu)
+        setUpdateStatus(.ready("1.2.3"))
+        precondition(entry.title == AppLanguage.text("检查更新…") && !validateMenuItem(entry), "background completion freezes tracked wording and disables changed action")
+        menuDidClose(menu)
+        precondition(NSApp.sendAction(entry.action!, to: entry.target, from: entry), "a queued old check keeps its original intent after the menu closes")
+        menuWillOpen(menu)
+        precondition(entry.title == AppLanguage.text("重启并更新至 {0}", "1.2.3") && validateMenuItem(entry))
+        precondition(NSApp.sendAction(entry.action!, to: entry.target, from: entry))
+        menuDidClose(menu)
+    }
     func verifyAboutMenu() -> Bool {
         let entries = menu.items.filter { $0.action == #selector(showAbout) }
         precondition(entries.count == 1 && entries[0].title == AppLanguage.text("关于 macos-x"))
@@ -55,7 +73,8 @@ import AppKit
     @MainActor static func main() {
         _ = NSApplication.shared
         var opened = 0, checked = 0, quit = 0, available = false
-        let controller = MenuBarController(onOpen: { opened += 1 }, onCheckUpdates: { checked += 1 },
+        var checkIntents = [Bool]()
+        let controller = MenuBarController(onOpen: { opened += 1 }, onCheckUpdates: { intent in checked += 1; checkIntents.append(intent) },
                                           canCheckUpdates: { available }, onQuit: { quit += 1 })
         func click(_ count: Int, type: NSEvent.EventType = .leftMouseUp) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
@@ -98,7 +117,8 @@ import AppKit
         controller.onAbout = { aboutOpened += 1 }
         precondition(controller.verifyAboutMenu() && aboutOpened == 1, "About routes once without opening the client or changing modules")
         controller.stop(); controller.stop()
-        controller.verifyFileFeedbackJourney()
+        controller.verifyFileFeedbackJourney(); controller.verifyUpdateCommand()
+        precondition(Array(checkIntents.suffix(2)) == [false, true], "only choosing an explicitly ready command authorizes restart")
         print("PASS menu bar: single-count double actions, slow clicks, tracked mouse-down actions, right-click reset, update availability, native icon and idempotent shutdown; no status item, window or permissions created")
     }
 }

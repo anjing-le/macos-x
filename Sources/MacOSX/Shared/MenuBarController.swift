@@ -23,10 +23,11 @@ import os
         guard let button = item?.button, let window = button.window else { return nil }
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
+    private var updateIntent = UpdateMenuIntent()
     private var lastLeftClick: TimeInterval?
     private let logger = Logger(subsystem: "cc.anjing.macos-x", category: "menu-bar")
     private let onOpen: () -> Void
-    private let onCheckUpdates: () -> Void
+    private let onCheckUpdates: (Bool) -> Void
     private let canCheckUpdates: () -> Bool
     private let onQuit: () -> Void
     private lazy var menu: NSMenu = {
@@ -46,7 +47,7 @@ import os
         return menu
     }()
 
-    init(onOpen: @escaping () -> Void, onCheckUpdates: @escaping () -> Void,
+    init(onOpen: @escaping () -> Void, onCheckUpdates: @escaping (Bool) -> Void,
          canCheckUpdates: @escaping () -> Bool, onQuit: @escaping () -> Void) {
         self.onOpen = onOpen; self.onCheckUpdates = onCheckUpdates
         self.canCheckUpdates = canCheckUpdates; self.onQuit = onQuit
@@ -71,6 +72,13 @@ import os
         }
         button.addSubview(hover)
         hoverView = hover; refreshFileFeedback()
+    }
+    func setUpdateStatus(_ status: UpdateStatus) {
+        updateIntent.receive(status); refreshUpdateCommand()
+    }
+    private func refreshUpdateCommand() {
+        menu.items.first { $0.action == #selector(checkUpdates) }?.title = updateIntent.displayStatus.menuTitle
+        menu.update()
     }
     func updateFileActions(_ feedback: FileActionFeedback?) {
         guard fileFeedback != feedback else { return }
@@ -101,9 +109,10 @@ import os
         fileHeader.menu?.update()
     }
     func menuWillOpen(_ menu: NSMenu) {
+        updateIntent.beginTracking(); refreshUpdateCommand()
         menuIsOpen = true; unreadFileFeedback = false; retainCancelRow = false; refreshFileFeedback()
     }
-    func menuDidClose(_ menu: NSMenu) { menuIsOpen = false; retainCancelRow = false; refreshFileFeedback() }
+    func menuDidClose(_ menu: NSMenu) { updateIntent.endTracking(); refreshUpdateCommand(); menuIsOpen = false; retainCancelRow = false; refreshFileFeedback() }
     static func icon() -> NSImage? {
         let symbol = NSImage(systemSymbolName: "apple.logo", accessibilityDescription: "macos-x")
         let image = symbol?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 20, weight: .medium))
@@ -137,12 +146,12 @@ import os
     }
     @objc private func showAbout() { onAbout?() }
     @objc private func openClient() { onOpen() }
-    @objc private func checkUpdates() { onCheckUpdates() }
+    @objc private func checkUpdates() { guard updateIntent.canActivate else { return }; onCheckUpdates(updateIntent.allowsRestart) }
     @objc private func quit() { onQuit() }
     @objc private func cancelFileTask() { onCancelFileActions?() }
     @objc private func revealFileResult() { onRevealFileActions?() }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(checkUpdates) { return canCheckUpdates() }
+        if menuItem.action == #selector(checkUpdates) { return updateIntent.canActivate && canCheckUpdates() }
         if menuItem.action == #selector(cancelFileTask) { return fileFeedback?.phase.isBusy == true }
         if menuItem.action == #selector(revealFileResult) { return fileFeedback?.output != nil && fileFeedback?.phase.isBusy == false }
         return true

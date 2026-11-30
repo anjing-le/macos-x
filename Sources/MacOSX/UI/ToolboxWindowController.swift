@@ -208,7 +208,7 @@ final class ToolboxWindowController: NSWindowController {
         case home, settings(Tool)
     }
 
-    func setUpdateAvailable(_ available: Bool) { content.header.setUpdateAvailable(available) }
+    func setUpdateStatus(_ status: UpdateStatus) { content.header.setUpdateStatus(status) }
 
     private let builtins = BuiltinTools()
     private let content = ToolboxContent(frame: NSRect(x: 0, y: 0, width: 960, height: 640))

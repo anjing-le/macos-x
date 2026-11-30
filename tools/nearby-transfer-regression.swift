@@ -97,6 +97,7 @@ import MacOSXCore
         b.answer(false)
         precondition(a.device == nil && b.device == nil && !a.ready && !b.ready)
         pair(a, b, lb)
+        precondition(!a.hasActiveTransfers && !b.hasActiveTransfers, "an idle connection does not block updating")
         do {
             let oldLink = FixtureLink("Previous release"), newLink = FixtureLink("Current release")
             oldLink.other = newLink; newLink.other = oldLink
@@ -123,7 +124,7 @@ import MacOSXCore
 
         let payload = Data((0..<(NearbyMessage.chunkBytes * 9 + 713)).map { UInt8($0 % 251) })
         let file = root.appendingPathComponent("payload.bin"); try payload.write(to: file)
-        a.sendFiles([file]); wait("file received with size and digest") { b.records.first?.name == "payload.bin" && b.records.first?.state == .received && a.records.first?.state == .sent }
+        a.sendFiles([file]); precondition(a.hasActiveTransfers, "preparing or sending a file blocks restart without cancelling it"); wait("file received with size and digest") { b.records.first?.name == "payload.bin" && b.records.first?.state == .received && a.records.first?.state == .sent }
         let received = b.records[0].url!; precondition((try? Data(contentsOf: received)) == payload)
         a.sendFiles([file]); wait("same-name transfer keeps earlier file") { b.records.first?.url?.lastPathComponent == "payload (2).bin" && a.records.first?.state == .sent }
         precondition((try? Data(contentsOf: received)) == payload)

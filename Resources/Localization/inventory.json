@@ -6273,5 +6273,121 @@
       "raw": false,
       "multiline": false
     }
+  ],
+  "后台下载并准备更新，点击后才安装并重启": [
+    {
+      "file": "Sources/MacOSX/Updates/UpdateUserDriver.swift",
+      "line": 65,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "暂时无法退出": [
+    {
+      "file": "Sources/MacOSX/Updates/UpdateUserDriver.swift",
+      "line": 37,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "更新准备尚未结束，请稍后重试退出。": [
+    {
+      "file": "Sources/MacOSX/Updates/UpdateUserDriver.swift",
+      "line": 37,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "先完成当前操作": [
+    {
+      "file": "Sources/MacOSX/Updates/UpdateUserDriver.swift",
+      "line": 49,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "重试更新": [
+    {
+      "file": "Sources/MacOSX/Updates/UpdateUserDriver.swift",
+      "line": 49,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "更新已就绪 · 点击重启至 {0}": [
+    {
+      "file": "Sources/MacOSX/UI/SketchIcons.swift",
+      "line": 219,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "重启并更新至 {0}": [
+    {
+      "file": "Sources/MacOSX/AppDelegate.swift",
+      "line": 36,
+      "raw": false,
+      "multiline": false
+    },
+    {
+      "file": "Sources/MacOSX/Shared/MenuBarController.swift",
+      "line": 77,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "正在准备更新…": [
+    {
+      "file": "Sources/MacOSX/AppDelegate.swift",
+      "line": 37,
+      "raw": false,
+      "multiline": false
+    },
+    {
+      "file": "Sources/MacOSX/Shared/MenuBarController.swift",
+      "line": 78,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "请先结束录屏并等待保存完成，再更新。": [
+    {
+      "file": "Sources/MacOSX/Capture/CaptureModule.swift",
+      "line": 40,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "请先保存或关闭当前截图和贴图，再更新。": [
+    {
+      "file": "Sources/MacOSX/Capture/CaptureModule.swift",
+      "line": 42,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "请先等待文件或剪贴板传输完成，再更新。": [
+    {
+      "file": "Sources/MacOSX/Shared/ModuleCoordinator.swift",
+      "line": 326,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "请先等待文件操作完成，再更新。": [
+    {
+      "file": "Sources/MacOSX/Shared/ModuleCoordinator.swift",
+      "line": 329,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "上次更新未完成 · 点击重新检查": [
+    {
+      "file": "Sources/MacOSX/UI/SketchIcons.swift",
+      "line": 223,
+      "raw": false,
+      "multiline": false
+    }
   ]
 }

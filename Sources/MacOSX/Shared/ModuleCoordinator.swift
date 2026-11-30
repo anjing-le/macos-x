@@ -318,6 +318,18 @@ final class ModuleCoordinator {
         tools.removeAll()
     }
 
+    var updateRestartBlockReason: String? {
+        for module in Array(finishingCaptures.values) + (capture.map { [$0] } ?? []) {
+            if let reason = module.updateRestartBlockReason { return reason }
+        }
+        if (Array(finishingTransfers.values) + (nearbyTransfer.map { [$0] } ?? [])).contains(where: { $0.service.hasActiveTransfers }) {
+            return AppLanguage.text("请先等待文件或剪贴板传输完成，再更新。")
+        }
+        if (Array(finishingFileActions.values) + (fileActions.map { [$0] } ?? [])).contains(where: { $0.service.busy }) {
+            return AppLanguage.text("请先等待文件操作完成，再更新。")
+        }
+        return nil
+    }
     func prepareToTerminate(completion: @escaping () -> Void) {
         terminating = true
         if let activeObserver { NotificationCenter.default.removeObserver(activeObserver); self.activeObserver = nil }

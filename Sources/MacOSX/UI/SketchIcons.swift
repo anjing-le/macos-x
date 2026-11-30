@@ -16,7 +16,7 @@ enum SketchIcons {
         case "folder.badge.person.crop": return .nearby
         case "plus": return .plus
         case "chevron.left": return .back
-        case "arrow.down.to.line": return .update
+        case "arrow.triangle.2.circlepath", "arrow.clockwise": return .update
         case "gearshape": return .settings
         default: return nil
         }
@@ -118,7 +118,9 @@ enum SketchIcons {
             line([(47, 44), (47, 40)]); line([(28, 14), (39, 14)])
         case .plus: line([(13, 32), (51, 32)]); line([(32, 13), (32, 51)])
         case .back: line([(40, 12), (20, 32), (40, 52)])
-        case .update: line([(32, 53), (32, 20)]); line([(19, 33), (32, 20), (45, 33)]); line([(14, 12), (50, 12)])
+        case .update:
+            path.appendArc(withCenter: NSPoint(x: 32, y: 32), radius: 20, startAngle: 45, endAngle: 315, clockwise: false)
+            line([(34, 18), (46, 18), (46, 6)])
         case .settings:
             path.appendOval(in: NSRect(x: 23, y: 23, width: 18, height: 18))
             for i in 0..<8 {
@@ -130,7 +132,7 @@ enum SketchIcons {
         case .minimize: line([(18, 32), (46, 32)])
         case .expand: line([(18, 32), (18, 18), (32, 18)]); line([(32, 46), (46, 46), (46, 32)]); line([(19, 19), (45, 45)])
         }
-        SketchPencil.stroke(path, color: SketchPalette.ink, width: kind == .update ? 5.5 : kind == .plus ? 2.5 : 2.2)
+        SketchPencil.stroke(path, color: SketchPalette.ink, width: kind == .update ? 3.3 : kind == .plus ? 2.5 : 2.2)
     }
 }
 
@@ -160,6 +162,7 @@ final class SketchWindowHeader: SketchSurface {
         expand.target = self; expand.action = #selector(expandWindow)
         back.image = SketchIcons.image(.back, size: 18); back.imagePosition = .imageOnly
         back.target = self; back.action = #selector(goBack); back.toolTip = AppLanguage.text("返回首页"); back.setAccessibilityLabel(AppLanguage.text("返回首页"))
+        update.isHidden = true
         update.style = .icon
         update.image = SketchIcons.image(.update, size: 28); update.imagePosition = .imageOnly
         update.target = self; update.action = #selector(checkUpdates); update.toolTip = AppLanguage.text("检查更新"); update.setAccessibilityLabel(AppLanguage.text("检查更新"))
@@ -210,12 +213,14 @@ final class SketchWindowHeader: SketchSurface {
     @objc private func minimizeWindow() { window?.performMiniaturize(nil) }
     @objc private func expandWindow() { window?.toggleFullScreen(nil) }
     @objc private func goBack() { onBack?() }
-    func setUpdateAvailable(_ available: Bool) {
-        let style: MinimalButton.Style = available ? .primary : .icon
-        guard update.style != style else { return }
-        update.style = style
-        let label = available ? AppLanguage.text("有新版本 · 点击更新") : AppLanguage.text("检查更新")
-        update.toolTip = label; update.setAccessibilityLabel(label)
+    func setUpdateStatus(_ status: UpdateStatus) {
+        let retry: Bool
+        if case .retry = status { retry = true } else { retry = false }
+        update.isHidden = compact || (status.readyVersion == nil && !retry)
+        update.style = status.readyVersion == nil ? .icon : .primary
+        let label = status.readyVersion.map { AppLanguage.text("更新已就绪 · 点击重启至 {0}", $0) }
+            ?? (retry ? AppLanguage.text("上次更新未完成 · 点击重新检查") : AppLanguage.text("检查更新"))
+        update.toolTip = label; update.setAccessibilityLabel(label); needsLayout = true
     }
     @objc private func checkUpdates() { onUpdate?() }
 

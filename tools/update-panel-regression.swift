@@ -46,6 +46,16 @@
         content.setDetail("")
         try require(content.detailLabel.isHidden && content.detailScroll.isHidden,"empty status does not leave an empty detail frame")
         try UpdatePanel.verifyCentering(detail:detail)
+        let header = SketchWindowHeader(frame: CGRect(x: 0, y: 0, width: 500, height: 56))
+        try require(header.update.isHidden, "idle header has no misleading download action")
+        header.setUpdateStatus(.preparing)
+        try require(header.update.isHidden, "download and validation do not advertise a ready update")
+        header.setUpdateStatus(.ready("1.2.3")); header.layoutSubtreeIfNeeded()
+        try require(!header.update.isHidden && header.update.style == .primary && header.update.toolTip!.contains("1.2.3"), "only verified readiness reveals a versioned restart action")
+        header.setUpdateStatus(.retry("1.2.3"))
+        try require(!header.update.isHidden && header.update.style == .icon && header.update.toolTip == AppLanguage.text("上次更新未完成 · 点击重新检查"), "old-version recovery offers a check, never a misleading ready restart")
+        header.setUpdateStatus(.idle)
+        try require(header.update.isHidden, "failed or cancelled readiness removes the restart affordance")
         print("PASS update panel layout: readable bounded details; client-centered check/download/install/error, live move/resize, screen fallback and observer cleanup; windows only offscreen, no network, updater or preferences")
     }
 }

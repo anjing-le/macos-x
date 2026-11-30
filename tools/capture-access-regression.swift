@@ -158,6 +158,7 @@ final class NSSavePanel {
     func dismiss() {}
 }
 @MainActor final class CaptureSelection {
+    var hasSession: Bool { Self.lastCompletion != nil }
     enum Mode { case screenshot, recording }
     var onEditorKey: ((AppKit.NSEvent) -> Bool)?, onEditorCopy: (() -> Void)?, onEditorActivate: (() -> Void)?, onEditorRecognize: (() -> Void)?, onEditorCancel: (() -> Void)?, onAdjustmentStarted: (() -> Void)?
     var onSelectionTranslated: ((CGSize) -> Void)?
@@ -192,6 +193,7 @@ final class NSSavePanel {
     func resume() {}
 }
 @MainActor final class CapturePins {
+    var hasUpdateSensitiveContent = false
     var showsOutline = false
     func applyActiveEdit() -> Bool { false }
     func shelveActive(_ save: @escaping (CGImage, @escaping (Bool) -> Void) -> Void) -> Bool { false }
@@ -624,6 +626,7 @@ private struct CheckFailure: Error { let message: String }
             try require(fastResult == nil && MockCapture.pendingImage == 0 && MockCapture.peakPendingImages == 1,
                         "Cancellation drops cache and stale callbacks without extra native shots")
             let module = CaptureModule(images: CaptureImageService(reuseDisplayMetadata: false)); var permissionEvents = 0
+            try require(module.updateRestartBlockReason == nil, "idle capture permits an explicit update restart")
             module.onPermissionNeeded = { permissionEvents += 1 }; module.start()
             try require(!module.hasConfirmedScreenCaptureAccess, "start alone is not capture proof")
             module.capture(); try await succeedImage(image)
@@ -679,6 +682,7 @@ private struct CheckFailure: Error { let message: String }
             MockCapture.image(image)
             try await wait({ CaptureSelection.lastCompletion != nil }, "pending selection reaches preview")
             try require(module.isRecording && MockCapture.pendingStart == 0, "repeated shortcut while acquiring pixels neither cancels nor starts before selection")
+            try require(module.updateRestartBlockReason != nil, "recording selection blocks update restart without cancelling it")
             CaptureSelection.lastCompletion?(.cancel)
             module.toggleRecording()
             try require(NSSavePanel.pending == nil, "record shortcut must not present destination dialog")

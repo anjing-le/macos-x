@@ -36,6 +36,13 @@ final class CaptureModule: NSObject {
     private lazy var view: NSView = buildSettings()
     var settingsView: NSView { view }
     var isRecording: Bool { recordingState != .idle }
+    var updateRestartBlockReason: String? {
+        if isRecording { return AppLanguage.text("请先结束录屏并等待保存完成，再更新。") }
+        if captureInProgress || editorPending || clipboardInFlight || editor != nil || selection.hasSession || pins.hasUpdateSensitiveContent {
+            return AppLanguage.text("请先保存或关闭当前截图和贴图，再更新。")
+        }
+        return nil
+    }
     /// Observed success in this process; a later actual refusal clears it.
     /// Never persisted or inferred from the permission UI/preflight alone.
     private(set) var hasConfirmedScreenCaptureAccess = false

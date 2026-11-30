@@ -80,7 +80,10 @@ jobs:
       - name: Check same-process window thread routing and cancellation
         run: zsh tools/run-local-window-regression.sh
       - name: Check quiet update reminders and manual installation choices
-        run: zsh tools/run-update-presentation-regression.sh
+        run: |
+          zsh tools/run-update-presentation-regression.sh
+          MACOSX_TEST_LANGUAGE=en zsh tools/run-update-presentation-regression.sh
+          python3 tools/run-update-sparkle-lifecycle.py
       - name: Check real Sparkle architecture feed routing without update requests
         run: zsh tools/run-update-architecture-feed-regression.sh
       - name: Check shared prompt layouts, preferences and keyboard selection

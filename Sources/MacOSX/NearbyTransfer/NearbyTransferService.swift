@@ -32,6 +32,9 @@ struct NearbyTransferRecord: Identifiable {
     var pairingCode: String? { cipher?.code }
     var confirmed: Bool { cipher?.localConfirmed == true }
     var pendingCount: Int { queued.count }
+    var hasActiveTransfers: Bool {
+        outgoing != nil || incoming != nil || preparing || preparingClipboard || incomingBusy || pendingText != nil || pendingCopy != nil || !queued.isEmpty
+    }
     private var availableTransfers: Int {
         max(0, 16 - queued.count - (outgoing == nil && !preparing ? 0 : 1) - (preparingClipboard ? 1 : 0))
     }

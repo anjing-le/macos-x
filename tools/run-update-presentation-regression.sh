@@ -10,8 +10,9 @@ import sys
 source, destination = map(Path, sys.argv[1:])
 text = (source / 'Sources/MacOSX/Updates/UpdateUserDriver.swift').read_text()
 (destination / 'UpdateUserDriver.swift').write_text(text.replace('import Sparkle\n', ''))
+(destination / 'UpdateController.swift').write_text((source/'Sources/MacOSX/Updates/UpdateController.swift').read_text().replace('import Sparkle\n', ''))
 PY
-xcrun swiftc -I "$localization_bin/Modules" "$localization_bin"/MacOSXCore.build/*.swift.o "$update_check_dir/UpdateUserDriver.swift" "$update_repo/tools/update-presentation-regression.swift" -o "$update_check_dir/regression"
+xcrun swiftc -I "$localization_bin/Modules" "$localization_bin"/MacOSXCore.build/*.swift.o "$update_check_dir/UpdateUserDriver.swift" "$update_check_dir/UpdateController.swift" "$update_repo/tools/update-presentation-regression.swift" -o "$update_check_dir/regression"
 "$update_check_dir/regression"
 cat "$update_repo/Sources/MacOSX/Updates/UpdatePanel.swift" "$update_repo/tools/update-panel-regression.swift" > "$update_check_dir/PanelFixture.swift"
 mkdir -p "$update_check_dir/Preview.app/Contents/MacOS" "$update_check_dir/Preview.app/Contents/Resources"

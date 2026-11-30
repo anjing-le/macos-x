@@ -2,13 +2,67 @@ import MacOSXCore
 import AppKit
 import Sparkle
 
-/// Presentation only. Sparkle owns downloads, validation, extraction and installation.
+/// Sparkle owns downloads, verification and the installer; this driver gates consent and UI.
 @MainActor
 final class UpdateUserDriver: NSObject, SPUUserDriver {
-    private enum Phase { case idle, checking, choosing, downloading, extracting, installing }
+    private enum Phase { case idle, checking, choosing, downloading, extracting, ready, installing }
     private var phase: Phase = .idle
     private var userInitiatedSession = false
-    var onAvailabilityChanged: ((Bool) -> Void)?
+    var onInstallAuthorized: ((UpdateInstallReceipt) -> Void)?
+    var onStatusChanged: ((UpdateStatus) -> Void)?
+    var canPrepareInBackground: () -> Bool = {
+        let app = Bundle.main.bundleURL
+        return app.pathExtension == "app" && FileManager.default.isWritableFile(atPath: app.path)
+            && FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path)
+    }
+    var restartBlockReason: () -> String? = { nil }
+    private(set) var installationApproved = false
+    private var readyReply: ((SPUUserUpdateChoice) -> Void)?
+    private var cancelDownload: (() -> Void)?
+    private var retryInstallation: (() -> Void)?
+    private var blockedRestartReason: String?
+    private var quitting = false
+    private(set) var status: UpdateStatus = .idle
+    private func setStatus(_ value: UpdateStatus) { status = value; onStatusChanged?(value) }
+
+    func cancelForApplicationQuit() {
+        quitting = true; setStatus(.idle)
+        let pendingResponse = response; clearResponse()
+        if let readyReply { self.readyReply = nil; readyReply(.skip) }
+        else if let cancelDownload { self.cancelDownload = nil; cancelDownload() }
+        else { pendingResponse?(false) }
+        // Extraction has no download cancellation: wait for ready, then cancel installation.
+    }
+    func finishUpdateCycle() { dismissUpdateInstallation(); quitting = false; installationApproved = false }
+    func cancelApplicationQuit() { quitting = false }
+    func showQuitPreparationFailure() {
+        prompt(title: AppLanguage.text("暂时无法退出"), detail: AppLanguage.text("更新准备尚未结束，请稍后重试退出。"), primary: AppLanguage.text("好")) { _ in }
+    }
+    func offerPreparedUpdate() {
+        guard phase == .ready else { return }
+        prompt(title: AppLanguage.text("更新已就绪"), detail: targetVersion, primary: AppLanguage.text("安装并重启"), secondary: AppLanguage.text("稍后")) { [weak self] accepted in
+            guard let self else { return }; self.phase = .ready
+            if accepted { self.restartIfReady() }
+        }
+    }
+    func restartIfReady() {
+        guard phase == .ready, readyReply != nil || retryInstallation != nil else { return }
+        if let reason = restartBlockReason() { showBlockedRestart(reason); return }
+        blockedRestartReason = nil
+        clearResponse(); installationApproved = true; phase = .installing; setStatus(.installing)
+        if !targetBuild.isEmpty { onInstallAuthorized?(UpdateInstallReceipt(build: targetBuild, version: targetVersion)) }
+        panel?.dismiss()
+        if let readyReply { self.readyReply = nil; readyReply(.install) }
+        else if let retryInstallation { self.retryInstallation = nil; retryInstallation() }
+    }
+    func showBlockedRestart(_ reason: String) {
+        blockedRestartReason = reason
+        phase = .ready; setStatus(.ready(targetVersion))
+        prompt(title: AppLanguage.text("先完成当前操作"), detail: reason, primary: AppLanguage.text("重试更新"), secondary: AppLanguage.text("稍后")) { [weak self] accepted in
+            guard let self else { return }; self.phase = .ready
+            if accepted { self.restartIfReady() }
+        }
+    }
     var presentationWindow: () -> NSWindow? = { nil }
     private var panel: UpdatePanel?
     private var response: ((Bool) -> Void)?
@@ -17,10 +71,11 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     private var receivedBytes: UInt64 = 0
     private let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     private var targetVersion = ""
+    private var targetBuild = ""
 
     func show(_ request: SPUUpdatePermissionRequest, reply: @escaping (SUUpdatePermissionResponse) -> Void) {
         phase = .choosing
-        prompt(title: AppLanguage.text("自动检查更新"), detail: AppLanguage.text("安装前仍由你确认"), primary: AppLanguage.text("允许"), secondary: AppLanguage.text("手动检查")) { allowed in
+        prompt(title: AppLanguage.text("自动检查更新"), detail: AppLanguage.text("后台下载并准备更新，点击后才安装并重启"), primary: AppLanguage.text("允许"), secondary: AppLanguage.text("手动检查")) { allowed in
             reply(SUUpdatePermissionResponse(automaticUpdateChecks: allowed,
                 automaticUpdateDownloading: NSNumber(value: false), sendSystemProfile: false))
         }
@@ -28,20 +83,19 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
 
     func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
         userInitiatedSession = true
-        phase = .checking
+        phase = .checking; setStatus(.preparing)
         prompt(title: AppLanguage.text("检查更新"), progress: .indeterminate, secondary: AppLanguage.text("取消")) { _ in cancellation() }
     }
 
     func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
                          reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        onAvailabilityChanged?(true)
         userInitiatedSession = state.userInitiated
-        // A scheduled check only signals availability. No dialog, download or installation.
-        guard state.userInitiated else { phase = .idle; reply(.dismiss); return }
-        phase = .choosing
+        installationApproved = false
+        if quitting { reply(state.stage == .installing ? .skip : .dismiss); return }
         targetVersion = String(appcastItem.displayVersionString.prefix(40))
-        let versions = currentVersion.isEmpty ? targetVersion : "\(currentVersion) → \(targetVersion)"
+        targetBuild = String(appcastItem.versionString.prefix(40))
         if appcastItem.isInformationOnlyUpdate {
+            guard state.userInitiated else { reply(.dismiss); return }
             let url = appcastItem.infoURL
             let canOpen = url?.scheme == "https" && url?.host != nil && url?.user == nil && url?.password == nil
             prompt(title: AppLanguage.text("更新说明"), detail: targetVersion, primary: canOpen ? AppLanguage.text("查看") : nil, secondary: AppLanguage.text("关闭")) { accepted in
@@ -50,10 +104,14 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
             }
             return
         }
-        let installing = state.stage == .installing
-        prompt(title: appcastItem.isCriticalUpdate ? AppLanguage.text("重要更新") : AppLanguage.text("有新版本"), detail: versions,
-               primary: installing ? AppLanguage.text("安装并重启") : AppLanguage.text("更新"), secondary: installing ? AppLanguage.text("取消") : AppLanguage.text("稍后")) { accepted in
-            reply(accepted ? .install : (installing ? .skip : .dismiss))
+        if state.stage == .installing {
+            showReady(toInstallAndRelaunch: reply)
+        } else {
+            // Do not knowingly request administrator interaction in the background.
+            if !state.userInitiated && !canPrepareInBackground() { reply(.dismiss); return }
+            setStatus(.preparing)
+            // Permit download/preparation only. The separate ready reply authorizes restart.
+            reply(.install)
         }
     }
 
@@ -64,7 +122,7 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
         let nsError = error as NSError
         let reason = (nsError.userInfo[SPUNoUpdateFoundReasonKey] as? NSNumber)?.int32Value
-        if reason != nil { onAvailabilityChanged?(false) }
+        if reason != nil { setStatus(.idle) }
         guard userInitiatedSession else { acknowledgement(); return }
         phase = .choosing
         let title: String
@@ -91,6 +149,7 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
+        readyReply = nil; cancelDownload = nil; retryInstallation = nil; setStatus(.idle)
         guard userInitiatedSession else { acknowledgement(); return }
         phase = .choosing
         let nsError = error as NSError
@@ -101,10 +160,12 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     func showDownloadInitiated(cancellation: @escaping () -> Void) {
-        phase = .downloading
+        phase = .downloading; cancelDownload = cancellation; setStatus(.preparing)
+        if quitting { cancelDownload = nil; cancellation(); return }
         expectedBytes = 0
         receivedBytes = 0
-        prompt(title: AppLanguage.text("正在下载"), detail: targetVersion, progress: .indeterminate, secondary: AppLanguage.text("取消")) { _ in cancellation() }
+        guard userInitiatedSession else { return }
+        prompt(title: AppLanguage.text("正在下载"), detail: targetVersion, progress: .indeterminate, secondary: AppLanguage.text("取消")) { [weak self] _ in self?.cancelDownload = nil; cancellation() }
     }
 
     func showDownloadDidReceiveExpectedContentLength(_ expectedContentLength: UInt64) {
@@ -121,6 +182,7 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     private func updateDownloadProgress() {
+        guard userInitiatedSession else { return }
         guard expectedBytes > 0 else {
             panel?.setProgress(.indeterminate, detail: targetVersion)
             return
@@ -130,47 +192,53 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     }
 
     func showDownloadDidStartExtractingUpdate() {
-        phase = .extracting
+        phase = .extracting; cancelDownload = nil
         clearResponse()
+        guard userInitiatedSession, !quitting else { return }
         presentation.show(title: AppLanguage.text("准备安装"), detail: targetVersion, progress: .indeterminate)
     }
 
     func showExtractionReceivedProgress(_ progress: Double) {
-        guard phase == .extracting else { return }
+        guard phase == .extracting, userInitiatedSession else { return }
         panel?.setProgress(progress.isFinite ? .fraction(max(0, min(1, progress))) : .indeterminate)
     }
 
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        phase = .choosing
-        prompt(title: AppLanguage.text("更新已就绪"), detail: targetVersion, primary: AppLanguage.text("安装并重启"), secondary: AppLanguage.text("取消")) { accepted in
-            // .dismiss can still install on quit. .skip here cancels this installation only.
-            reply(accepted ? .install : .skip)
-        }
+        clearResponse(); cancelDownload = nil
+        if quitting { reply(.skip); return }
+        readyReply = reply; phase = .ready; panel?.dismiss()
+        setStatus(.ready(targetVersion))
     }
 
     func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool,
                               retryTerminatingApplication: @escaping () -> Void) {
-        phase = .installing
+        retryInstallation = applicationTerminated ? nil : retryTerminatingApplication
+        if !applicationTerminated, let reason = restartBlockReason() ?? blockedRestartReason {
+            showBlockedRestart(reason); return
+        }
+        phase = .installing; setStatus(.installing)
         clearResponse()
         presentation.show(title: AppLanguage.text("正在安装"), progress: .indeterminate,
-            primaryTitle: applicationTerminated ? nil : AppLanguage.text("重试退出"),
-            primaryAction: applicationTerminated ? nil : retryTerminatingApplication)
+            primaryTitle: applicationTerminated ? nil : AppLanguage.text("重试更新"),
+            primaryAction: applicationTerminated ? nil : { [weak self] in
+                guard let self else { return }; self.phase = .ready; self.restartIfReady()
+            })
     }
 
     func showUpdateInstalledAndRelaunched(_ relaunched: Bool, acknowledgement: @escaping () -> Void) {
-        onAvailabilityChanged?(false)
-        phase = .choosing
-        // The old application bundle may no longer exist. Do not access it here.
-        prompt(title: AppLanguage.text("更新完成"), primary: AppLanguage.text("好")) { _ in acknowledgement() }
+        setStatus(.idle)
+        // Do not access the replaced bundle from this old process or show a completion popup.
+        acknowledgement()
     }
 
     func dismissUpdateInstallation() {
-        phase = .idle
+        phase = .idle; setStatus(.idle)
+        readyReply = nil; cancelDownload = nil; retryInstallation = nil; blockedRestartReason = nil
         userInitiatedSession = false
         clearResponse()
         expectedBytes = 0
         receivedBytes = 0
-        targetVersion = ""
+        targetVersion = ""; targetBuild = ""
         panel?.dismiss()
         panel = nil
     }
