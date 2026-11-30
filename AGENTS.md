@@ -51,9 +51,9 @@
 - OTA 发布必须显式使用固定代码签名证书，禁止临时签名或缺失身份时回退。本机自用采用不含个人邮箱的本地证书，实际叶证书必须匹配 `Resources/code-signing-certificate.cer`；私钥只保存在本机专用钥匙串，禁止入库或日志。保持 bundle identifier 和签名身份要求稳定，并验证不同构建的身份要求一致；不修改系统信任、不关闭系统保护、不额外添加 `disable-library-validation`。本地证书沿用旧版无 hardened runtime 的配置；Apple 证书路径保留 runtime。Developer ID、公证与 App Store 上架各自独立，不作为本机 GitHub OTA 的前提。
 - 本机签名钥匙串为 `~/Library/Application Support/macos-x/signing/local-code-signing-restored.keychain-db`，口令保存在登录钥匙串的 service `cc.anjing.macos-x.local-code-signing-keychain`、account `macos-x` 条目。旧 `local-code-signing.keychain-db` 保留为加密恢复原件，不用于构建；恢复副本保持同一私钥、证书和口令。仅在构建时解锁此钥匙串，签名身份使用仓库 DER 的 SHA1；不得输出口令、重新生成同名证书或把钥匙串加入系统信任。
 - 截图权限以用户主动操作后的实际 ScreenCaptureKit 结果为准，预检查不得单独阻断截图；拒绝权限只呈现应用内引导，明确点击后才请求权限或打开系统设置。
-- 更新界面由原生 `SPUUserDriver` / `UpdatePanel` 呈现；下载、验签、解压和安装仍由 Sparkle 执行。回调只消费一次，解压后不得再调用下载取消；安装准备阶段“取消”使用 `.skip`，不得用允许退出后安装的 `.dismiss` 冒充取消。
+- 更新界面由原生 `SPUUserDriver` / `UpdatePanel` 呈现；后台发现后先结束 Sparkle 会话，只下载 ZIP 并在后台验签；用户点击后，临时回环交接把缓存交给 Sparkle 再验签、解压和安装。未点击不创建安装器，普通退出或强退均不安装。回调只消费一次，解压后不得再调用下载取消；安装准备阶段“取消”使用 `.skip`，不得用允许退出后安装的 `.dismiss` 冒充取消。
 - 用户本机应用安装在 `/Applications/MacOSX.app`，版本从 `0.0.1 / build 3` 开始。后续通过同仓库 GitHub Releases OTA 更新；默认不手工覆盖本机已安装副本。显示版本和内部构建号都递增。
-- OTA 按原自动检查授权静默下载并准备；安装和重启仅由用户点击明确的就绪操作确认。开发验证使用隔离副本，发布过程中不替用户升级。
+- OTA 按原自动检查授权静默下载并验签；安装和重启仅由用户点击明确的就绪操作确认。开发验证使用隔离副本，发布过程中不替用户升级。
 - 后续 OTA 发布须用 `tools/verify-update-identity.py` 验证候选和旧版真实二进制互相满足签名身份要求，并保持标识、更新公钥及更新源稳定；`release.sh` 默认以本机已安装版为旧版，可用 `MACOSX_PREVIOUS_APP` 指定上一发布包。此检查不代表 TCC 权限仍有效。迁移旧指纹授权后，须以用户亲自 OTA、无需再次授权且真实快捷键可用作为权限保留证据；不因设置开关开启就宣称修复，不自动清空 TCC 或修改权限数据库。
 - 应用图标原图为 `Resources/AppIcon.png`，使用无描边、无灰边、无内框的纯白圆角底板，珊瑚红蜡笔苹果仅自身保留铅笔轮廓，外边距透明；应用只打包 `AppIcon.icns`。更换素材时同步更新原生图标资源。
 - README 目前只保留封面和指定的一句介绍，不自动追加功能列表、下载入口或开发与验证说明。

@@ -6,6 +6,7 @@ framework = repo/'.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm
 sign = repo/'.build/artifacts/sparkle/Sparkle/bin/sign_update'
 subprocess.run(['swift','build','--disable-keychain','--target','MacOSXCore'],cwd=repo,check=True,stdout=subprocess.DEVNULL)
 binary = pathlib.Path(subprocess.check_output(['swift','build','--disable-keychain','--show-bin-path'],cwd=repo,text=True).strip())
+archive_requests = {}
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
     def send_head(self):
@@ -14,7 +15,9 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
             self.send_error(404);return None
         return super().send_head()
     def do_GET(self):
-        print("Private loopback request:", self.path, flush=True); super().do_GET()
+        path=urllib.parse.urlsplit(self.path).path
+        if path.endswith('/update.zip'): archive_requests[path] = archive_requests.get(path,0)+1
+        super().do_GET()
 with tempfile.TemporaryDirectory(prefix='macos-x-private-sparkle-') as tmp:
     root = pathlib.Path(tmp); os.chmod(root,0o700)
     seed_script = root/'Keys.swift'
@@ -24,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='macos-x-private-sparkle-') as tmp:
     executable = root/'Fixture'
     subprocess.run(['xcrun','swiftc','-parse-as-library','-I',str(binary/'Modules'),*map(str,(binary/'MacOSXCore.build').glob('*.swift.o')),
                     '-F',str(framework),'-framework','Sparkle','-Xlinker','-rpath','-Xlinker','@executable_path/../Frameworks',
-                    str(repo/'Sources/MacOSX/Updates/UpdateUserDriver.swift'),str(repo/'tools/update-sparkle-lifecycle.swift'),'-o',str(executable)],check=True)
+                    str(repo/'Sources/MacOSX/Updates/UpdateUserDriver.swift'),str(repo/'Sources/MacOSX/Updates/VerifiedUpdateArchive.swift'),str(repo/'Sources/MacOSX/Updates/UpdateArchiveRelay.swift'),str(repo/'tools/update-sparkle-lifecycle.swift'),'-o',str(executable)],check=True)
     server = http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(QuietHandler,directory=str(root)))
     thread = threading.Thread(target=server.serve_forever,daemon=True); thread.start()
     try:
@@ -33,14 +36,15 @@ with tempfile.TemporaryDirectory(prefix='macos-x-private-sparkle-') as tmp:
                 urllib.request.urlopen(f'http://127.0.0.1:{server.server_port}'+hidden,timeout=5)
                 raise AssertionError('Private test files were exposed')
             except urllib.error.HTTPError as error:assert error.code==404
-        for tampered in [False,True]:
+        for mode in ['ordinary','forced','handoff','tampered']:
+            tampered = mode == 'tampered'
             identifier='cc.anjing.sparkle-lifecycle.fixture.'+uuid.uuid4().hex
             case = root/identifier;case.mkdir()
             app=case/'Fixture.app';contents=app/'Contents';(contents/'MacOS').mkdir(parents=True)
             shutil.copy2(executable,contents/'MacOS/Fixture')
             subprocess.run(['/usr/bin/ditto',str(framework/'Sparkle.framework'),str(contents/'Frameworks/Sparkle.framework')],check=True)
             feed=f'http://127.0.0.1:{server.server_port}/{identifier}/appcast.xml'
-            info=dict(CFBundleIdentifier=identifier,CFBundleExecutable='Fixture',CFBundleName='Private Update Fixture',CFBundlePackageType='APPL',CFBundleVersion='1',CFBundleShortVersionString='1',LSUIElement=True,SUFeedURL=feed,SUPublicEDKey=(root/'public').read_text(),SUEnableAutomaticChecks=False,SUAutomaticallyUpdate=False,SUAllowsAutomaticUpdates=False,SURequireSignedFeed=True,SUSignedFeedFailureExpirationInterval=0,SUVerifyUpdateBeforeExtraction=True,SUShowReleaseNotes=False,NSAppTransportSecurity={'NSAllowsLocalNetworking':True,'NSAllowsArbitraryLoads':True})
+            info=dict(CFBundleIdentifier=identifier,CFBundleExecutable='Fixture',CFBundleName='Private Update Fixture',CFBundlePackageType='APPL',CFBundleVersion='1',CFBundleShortVersionString='1',LSUIElement=True,SUFeedURL=feed,SUPublicEDKey=(root/'public').read_text(),SUEnableAutomaticChecks=False,SUAutomaticallyUpdate=False,SUAllowsAutomaticUpdates=False,SURequireSignedFeed=True,SUSignedFeedFailureExpirationInterval=0,SUVerifyUpdateBeforeExtraction=True,SUShowReleaseNotes=False,NSAppTransportSecurity={'NSAllowsLocalNetworking':True})
             def write_bundle(version):
                 info['CFBundleVersion']=str(version);info['CFBundleShortVersionString']=str(version)
                 (contents/'Info.plist').write_bytes(plistlib.dumps(info))
@@ -59,15 +63,18 @@ with tempfile.TemporaryDirectory(prefix='macos-x-private-sparkle-') as tmp:
             try:
                 try:
                     with (case/'run.log').open('w') as log:
-                        result=subprocess.run([str(contents/'MacOS/Fixture'),str(report),'tampered' if tampered else 'cancel'],cwd=case,stdout=log,stderr=log,timeout=60)
+                        result=subprocess.run([str(contents/'MacOS/Fixture'),str(report),mode],cwd=case,stdout=log,stderr=log,timeout=60)
                 except subprocess.TimeoutExpired:
                     print((case/'run.log').read_text(errors='replace')[-6000:],flush=True);raise
-                if result.returncode or not report.exists():
+                if result.returncode != (-9 if mode=='forced' else 0) or not report.exists():
                     print((case/'run.log').read_text(errors='replace')[-5000:]);raise AssertionError('Private Sparkle did not complete')
-                result=json.loads(report.read_text());assert result['cycleFinished'] and not result['approved'] and result['windows']==0 and result['ready'] != tampered,result
+                result=json.loads(report.read_text());assert result['windows']==0 and result['cacheReady'] != tampered and result['signatureRejected'] == tampered,result
+                assert result['sdkDownloads'] == (1 if mode=='handoff' else 0),result
+                assert archive_requests.get('/'+identifier+'/update.zip') == 1, 'Handoff redownloaded ZIP instead of using verified cache'
+                assert result['approved'] == (mode=='handoff') and result['cancelledInstaller'] == (mode=='handoff'),result
                 time.sleep(2)  # Test-only grace after host exit, catches unintended install-on-quit.
                 assert plistlib.loads((contents/'Info.plist').read_bytes())['CFBundleVersion']=='1','Unapproved update installed on quit'
-                print('PASS real Sparkle:', 'tampered archive rejected before readiness' if tampered else 'signed feed/archive prepared, cancel completed, normal exit left old app unchanged',flush=True)
+                print('PASS real Sparkle:',mode,'verified-cache / consent-gated handoff / no unapproved installation',flush=True)
             finally:
                 # Only processes naming this unique private host, never another updater.
                 for line in subprocess.check_output(['ps','-axo','pid=,command='],text=True).splitlines():

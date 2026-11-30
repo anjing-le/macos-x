@@ -190,6 +190,7 @@ info = {
     'NSMicrophoneUsageDescription': 'Microphone audio is saved only in your local video when you enable the microphone and start recording.',
     'NSLocalNetworkUsageDescription': 'Nearby Transfer discovers and connects to a Mac you confirm, to exchange files, text and images on your local network.',
     'NSBonjourServices': ['_macosx-nearby._tcp'],
+    'NSAppTransportSecurity': {'NSAllowsLocalNetworking': True},
     'MacOSXArchitecture': architecture,
     'MacOSXUpdatesEnabled': enabled == 'true',
     'SUEnableAutomaticChecks': enabled == 'true',

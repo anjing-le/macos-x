@@ -2,7 +2,7 @@ import MacOSXCore
 import AppKit
 import Sparkle
 
-/// Sparkle owns downloads, verification and the installer; this driver gates consent and UI.
+/// Discovery stays download-only until explicit consent authorizes Sparkle installation.
 @MainActor
 final class UpdateUserDriver: NSObject, SPUUserDriver {
     private enum Phase { case idle, checking, choosing, downloading, extracting, ready, installing }
@@ -10,10 +10,16 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     private var userInitiatedSession = false
     var onInstallAuthorized: ((UpdateInstallReceipt) -> Void)?
     var onStatusChanged: ((UpdateStatus) -> Void)?
-    var canPrepareInBackground: () -> Bool = {
-        let app = Bundle.main.bundleURL
-        return app.pathExtension == "app" && FileManager.default.isWritableFile(atPath: app.path)
-            && FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path)
+    var onArchiveDiscovered: ((SUAppcastItem, Bool) -> Void)?
+    var permitsInstaller: ((SUAppcastItem) -> Bool)?
+    var cancellingLegacyInstaller = false
+    private var cachedRestart: (() -> Void)?
+    var hasPreparedInstaller: Bool { readyReply != nil || retryInstallation != nil }
+    func showCachedReady(_ archive: VerifiedUpdateArchive, restart: @escaping () -> Void) {
+        targetVersion = archive.version; targetBuild = archive.build
+        clearResponse(); panel?.dismiss(); cancelDownload = nil
+        cachedRestart = restart; readyReply = nil; retryInstallation = nil
+        phase = .ready; setStatus(.ready(targetVersion))
     }
     var restartBlockReason: () -> String? = { nil }
     private(set) var installationApproved = false
@@ -26,7 +32,7 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     private func setStatus(_ value: UpdateStatus) { status = value; onStatusChanged?(value) }
 
     func cancelForApplicationQuit() {
-        quitting = true; setStatus(.idle)
+        quitting = true; cachedRestart = nil; setStatus(.idle)
         let pendingResponse = response; clearResponse()
         if let readyReply { self.readyReply = nil; readyReply(.skip) }
         else if let cancelDownload { self.cancelDownload = nil; cancelDownload() }
@@ -46,13 +52,16 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
         }
     }
     func restartIfReady() {
-        guard phase == .ready, readyReply != nil || retryInstallation != nil else { return }
+        guard phase == .ready, readyReply != nil || retryInstallation != nil || cachedRestart != nil else { return }
         if let reason = restartBlockReason() { showBlockedRestart(reason); return }
         blockedRestartReason = nil
-        clearResponse(); installationApproved = true; phase = .installing; setStatus(.installing)
-        if !targetBuild.isEmpty { onInstallAuthorized?(UpdateInstallReceipt(build: targetBuild, version: targetVersion)) }
+        let firstApproval = !installationApproved
+        clearResponse(); installationApproved = true; userInitiatedSession = true
+        phase = .installing; setStatus(.installing)
+        if firstApproval, !targetBuild.isEmpty { onInstallAuthorized?(UpdateInstallReceipt(build: targetBuild, version: targetVersion)) }
         panel?.dismiss()
-        if let readyReply { self.readyReply = nil; readyReply(.install) }
+        if let cachedRestart { self.cachedRestart = nil; cachedRestart() }
+        else if let readyReply { self.readyReply = nil; readyReply(.install) }
         else if let retryInstallation { self.retryInstallation = nil; retryInstallation() }
     }
     func showBlockedRestart(_ reason: String) {
@@ -75,7 +84,7 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
 
     func show(_ request: SPUUpdatePermissionRequest, reply: @escaping (SUUpdatePermissionResponse) -> Void) {
         phase = .choosing
-        prompt(title: AppLanguage.text("自动检查更新"), detail: AppLanguage.text("后台下载并准备更新，点击后才安装并重启"), primary: AppLanguage.text("允许"), secondary: AppLanguage.text("手动检查")) { allowed in
+        prompt(title: AppLanguage.text("自动检查更新"), detail: AppLanguage.text("后台下载并验签，点击后安装并重启"), primary: AppLanguage.text("允许"), secondary: AppLanguage.text("手动检查")) { allowed in
             reply(SUUpdatePermissionResponse(automaticUpdateChecks: allowed,
                 automaticUpdateDownloading: NSNumber(value: false), sendSystemProfile: false))
         }
@@ -90,7 +99,7 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
                          reply: @escaping (SPUUserUpdateChoice) -> Void) {
         userInitiatedSession = state.userInitiated
-        installationApproved = false
+        installationApproved = permitsInstaller?(appcastItem) == true
         if quitting { reply(state.stage == .installing ? .skip : .dismiss); return }
         targetVersion = String(appcastItem.displayVersionString.prefix(40))
         targetBuild = String(appcastItem.versionString.prefix(40))
@@ -104,14 +113,16 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
             }
             return
         }
-        if state.stage == .installing {
+        if state.stage == .installing && !installationApproved {
+            cancellingLegacyInstaller = true
+            reply(.skip); onArchiveDiscovered?(appcastItem, state.userInitiated)
+        } else if state.stage == .installing {
             showReady(toInstallAndRelaunch: reply)
+        } else if installationApproved {
+            setStatus(.preparing); reply(.install)
         } else {
-            // Do not knowingly request administrator interaction in the background.
-            if !state.userInitiated && !canPrepareInBackground() { reply(.dismiss); return }
-            setStatus(.preparing)
-            // Permit download/preparation only. The separate ready reply authorizes restart.
-            reply(.install)
+            clearResponse(); reply(.dismiss)
+            onArchiveDiscovered?(appcastItem, state.userInitiated)
         }
     }
 
@@ -181,6 +192,10 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
         updateDownloadProgress()
     }
 
+    func showCacheProgress(written: Int64, total: Int64) {
+        guard phase == .downloading else { return }
+        receivedBytes = UInt64(max(0, written)); expectedBytes = UInt64(max(0, total)); updateDownloadProgress()
+    }
     private func updateDownloadProgress() {
         guard userInitiatedSession else { return }
         guard expectedBytes > 0 else {
@@ -206,8 +221,9 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
         clearResponse(); cancelDownload = nil
         if quitting { reply(.skip); return }
-        readyReply = reply; phase = .ready; panel?.dismiss()
-        setStatus(.ready(targetVersion))
+        cachedRestart = nil; readyReply = reply; phase = .ready; panel?.dismiss()
+        if installationApproved { restartIfReady() }
+        else { setStatus(.ready(targetVersion)) }
     }
 
     func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool,
@@ -233,7 +249,7 @@ final class UpdateUserDriver: NSObject, SPUUserDriver {
 
     func dismissUpdateInstallation() {
         phase = .idle; setStatus(.idle)
-        readyReply = nil; cancelDownload = nil; retryInstallation = nil; blockedRestartReason = nil
+        readyReply = nil; cachedRestart = nil; cancelDownload = nil; retryInstallation = nil; blockedRestartReason = nil
         userInitiatedSession = false
         clearResponse()
         expectedBytes = 0

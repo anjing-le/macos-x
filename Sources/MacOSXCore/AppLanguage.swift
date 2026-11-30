@@ -774,7 +774,6 @@ public enum AppLanguage {
         "希望它安静地待在你需要的地方，少一些步骤，少占一些注意力，把时间留给真正想做的事。": "A quiet tool, ready when you need it. Fewer steps and less to think about, so you have more time for what matters to you.",
         "来自作者的一点心意": "A note from the author",
         "我是 anjing-le，喜欢把日常的小麻烦做成顺手的工具。macos-x 也会从真实使用里的反馈出发，一点点打磨。谢谢你愿意使用它，也欢迎告诉我哪里还不好用。": "I'm anjing-le. I like turning everyday annoyances into useful little tools. macos-x grows through real use and feedback, one improvement at a time. Thanks for giving it a try. If something feels awkward, I'd love to hear about it.",
-        "后台下载并准备更新，点击后才安装并重启": "Download and prepare updates in the background. Install and restart only when you click.",
         "暂时无法退出": "Unable to Quit Yet",
         "更新准备尚未结束，请稍后重试退出。": "Update preparation has not finished. Please try quitting again shortly.",
         "先完成当前操作": "Finish Your Current Task First",
@@ -787,5 +786,6 @@ public enum AppLanguage {
         "请先等待文件或剪贴板传输完成，再更新。": "Wait for file or clipboard transfers to finish before updating.",
         "请先等待文件操作完成，再更新。": "Wait for the file operation to finish before updating.",
         "上次更新未完成 · 点击重新检查": "Previous update did not finish · Click to check again",
+        "后台下载并验签，点击后安装并重启": "Download and verify in the background. Click to install and restart.",
     ]
 }

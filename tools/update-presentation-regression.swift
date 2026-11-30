@@ -6,12 +6,13 @@ import MacOSXCore
 protocol SPUUserDriver {}
 protocol SPUUpdaterDelegate {}
 enum SPUUpdateCheck { case fixture }
-final class SPUUpdater {
+final class SPUUpdater: NSObject {
     static var latest: SPUUpdater?
-    var canCheckForUpdates = true, sessionInProgress = true, automaticallyChecksForUpdates = false
+    @objc dynamic var canCheckForUpdates = true
+    var sessionInProgress = true, automaticallyChecksForUpdates = false
     var lastUpdateCheckDate: Date? = nil
     var updateCheckInterval: TimeInterval = 3600
-    init(hostBundle: Bundle, applicationBundle: Bundle, userDriver: UpdateUserDriver, delegate: UpdateController) { Self.latest = self }
+    init(hostBundle: Bundle, applicationBundle: Bundle, userDriver: UpdateUserDriver, delegate: UpdateController) { super.init(); Self.latest = self }
     func start() throws {}
     func checkForUpdatesInBackground() {}
     func checkForUpdates() {}
@@ -53,121 +54,139 @@ enum UpdatePanelProgress { case hidden, indeterminate, fraction(Double) }
     func dismiss() {}
     func focus() {}
 }
+struct VerifiedUpdateArchive: Equatable {
+    let build = "30", version = "0.0.30"
+    init(_ item: SUAppcastItem) throws {}
+    func matches(_ item: SUAppcastItem) -> Bool { true }
+}
+struct VerifiedUpdatePackage { let archive: VerifiedUpdateArchive; let file: URL; let feed: URL? }
+@MainActor final class VerifiedUpdateArchiveCache {
+    var onProgress: ((Int64, Int64) -> Void)?
+    var onReady: ((VerifiedUpdatePackage) -> Void)?
+    var onError: ((Error) -> Void)?
+    var isPreparing = false
+    init(feedURL: URL, key: Data) {}
+    func prepare(_ archive: VerifiedUpdateArchive) { isPreparing = true }
+    func cancel() { isPreparing = false }
+    func validate(_ package: VerifiedUpdatePackage, completion: @escaping (Bool) -> Void) { completion(true) }
+    func invalidateReady() {}
+    func discardFeed() {}
+}
+final class UpdateArchiveRelay {
+    let archiveURL = URL(string: "http://127.0.0.1:1234/private/update.zip")!
+    let feedURL: URL? = URL(string: "http://127.0.0.1:1234/private/feed.xml")!
+    init(_ package: VerifiedUpdatePackage) throws {}
+    func stop() {}
+}
 @main @MainActor struct UpdatePresentationRegression {
     static func main() {
         var checks = 0
         func check(_ value: Bool, _ message: String) { precondition(value, message); checks += 1 }
+        let item = SUAppcastItem(), archive = try! VerifiedUpdateArchive(SUAppcastItem())
         let driver = UpdateUserDriver()
-        driver.canPrepareInBackground = { true }
-        var states = [UpdateStatus](), replies = [SPUUserUpdateChoice](), acknowledgements = 0
-        driver.onStatusChanged = { states.append($0) }
-        driver.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { replies.append($0) }
-        check(driver.status == .preparing && replies == [.install], "scheduled discovery starts preparation, never declares readiness")
-        var cancelled = 0
-        driver.showDownloadInitiated { cancelled += 1 }
-        driver.showDownloadDidReceiveExpectedContentLength(100)
-        driver.showDownloadDidReceiveData(ofLength: 100)
-        check(UpdatePanel.shows == 0 && driver.status.readyVersion == nil, "full download is still not readiness and remains silent")
-        driver.showDownloadDidStartExtractingUpdate(); driver.showExtractionReceivedProgress(1)
-        check(UpdatePanel.shows == 0 && driver.status.readyVersion == nil, "extraction stays silent and invalidates download cancellation")
-        var installReplies = [SPUUserUpdateChoice]()
-        driver.showReady { installReplies.append($0) }
-        check(driver.status == .ready("0.0.30") && !driver.installationApproved && installReplies.isEmpty && UpdatePanel.shows == 0, "only Sparkle preparation completion reveals ready action; no consent inferred")
-        driver.restartBlockReason = { "fixture recording still active" }
+        var choices = [SPUUserUpdateChoice](), discovered = 0, starts = 0, receipts = 0
+        driver.onArchiveDiscovered = { _, _ in discovered += 1 }
+        driver.onInstallAuthorized = { _ in receipts += 1 }
+        driver.showUpdateFound(with: item, state: SPUUserUpdateState(userInitiated: false)) { choices.append($0) }
+        check(choices == [.dismiss] && discovered == 1 && !driver.installationApproved, "discovery dismisses SDK installation; only download-only cache starts")
+        driver.showDownloadInitiated {}
+        driver.showCacheProgress(written: 100, total: 100)
+        check(UpdatePanel.shows == 0 && driver.status.readyVersion == nil, "background full download is silent and not ready before verification")
+        driver.showCachedReady(archive) { starts += 1 }
+        check(driver.status == .ready("0.0.30") && !driver.hasPreparedInstaller && receipts == 0, "verified cache is ready without any installer or persistent consent")
+        driver.restartBlockReason = { "fixture recording" }
         driver.restartIfReady()
-        check(!driver.installationApproved && installReplies.isEmpty && UpdatePanel.shows == 1, "active work blocks restart without cancelling that work")
+        check(starts == 0 && !driver.installationApproved, "active work blocks cached handoff")
         let staleRetry = UpdatePanel.primary!
         UpdatePanel.secondary?()
-        check(driver.status.readyVersion != nil, "later preserves the prepared update")
-        driver.restartBlockReason = { nil }
-        driver.restartIfReady(); driver.restartIfReady(); staleRetry()
-        check(driver.installationApproved && installReplies == [.install], "one explicit ready click authorizes installation exactly once; stale actions cannot repeat")
+        driver.restartBlockReason = { nil }; driver.restartIfReady(); driver.restartIfReady(); staleRetry()
+        check(starts == 1 && receipts == 1 && driver.installationApproved, "explicit click consumes cached action once and records target")
+        driver.permitsInstaller = { _ in true }
+        driver.showUpdateFound(with: item, state: SPUUserUpdateState(userInitiated: true)) { choices.append($0) }
+        check(choices == [.dismiss, .install], "only authorized matching handoff enters SDK download")
+        driver.showDownloadInitiated {}; driver.showDownloadDidStartExtractingUpdate()
+        driver.showReady { choices.append($0) }
+        check(choices == [.dismiss, .install, .install] && receipts == 1, "SDK preparation continues existing consent without second click")
         var retries = 0
+        driver.showBlockedRestart("late operation")
         driver.showInstallingUpdate(withApplicationTerminated: false) { retries += 1 }
-        driver.showBlockedRestart("fixture started while installer was requesting termination")
+        check(driver.status.readyVersion != nil && retries == 0, "late busy state retains guarded retry")
         driver.restartIfReady(); driver.restartIfReady()
-        check(retries == 1, "late-starting work can refuse termination and retry through the existing installer")
+        check(retries == 1, "installer termination retry consumed exactly once")
+        var acknowledgements = 0
         driver.showUpdateInstalledAndRelaunched(true) { acknowledgements += 1 }
-        check(acknowledgements == 1 && driver.status == .idle, "completion acknowledged silently without touching replaced bundle")
+        check(acknowledgements == 1 && driver.status == .idle, "old process silently acknowledges without claiming new process observed")
         driver.finishUpdateCycle()
-        driver.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { _ in }
-        driver.showReady { _ in }; driver.restartIfReady()
-        driver.showBlockedRestart("late task before installer callback")
-        driver.showInstallingUpdate(withApplicationTerminated: false) { retries += 1 }
-        check(driver.status.readyVersion != nil, "late installer callback preserves a busy refusal instead of overwriting it with an unguarded retry")
-        driver.restartIfReady()
-        check(retries == 2, "late installer callback supplies a guarded one-shot retry once work finishes")
-        driver.finishUpdateCycle()
-
-        let quiet = UpdateUserDriver(); quiet.canPrepareInBackground = { true }
-        quiet.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { _ in }
-        quiet.showDownloadInitiated { cancelled += 1 }
-        quiet.showDownloadDidStartExtractingUpdate()
+        let quiet = UpdateUserDriver()
+        quiet.showCachedReady(archive) { fatalError("ordinary quit installed cached archive") }
         quiet.cancelForApplicationQuit()
-        check(cancelled == 0, "quit during extraction never invokes obsolete download cancellation")
-        var quitChoices = [SPUUserUpdateChoice]()
-        quiet.showReady { quitChoices.append($0) }
-        check(quitChoices == [.skip] && quiet.status.readyVersion == nil, "ordinary quit cancels unapproved preparation, never dismisses into install-on-quit")
+        check(quiet.status == .idle && !quiet.hasPreparedInstaller, "ordinary quit discards only action; no installer exists")
         quiet.finishUpdateCycle()
-        quiet.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { _ in }
-        quiet.showDownloadInitiated { cancelled += 1 }
-        quiet.cancelForApplicationQuit(); quiet.cancelForApplicationQuit()
-        check(cancelled == 1, "quit during download consumes its cancellation once")
-        quiet.finishUpdateCycle()
-        quiet.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { _ in }
-        quiet.showReady { quitChoices.append($0) }
+        var legacyChoices = [SPUUserUpdateChoice](), legacyDiscovered = 0
+        quiet.onArchiveDiscovered = { _, _ in legacyDiscovered += 1 }
+        quiet.showUpdateFound(with: item, state: SPUUserUpdateState(userInitiated: false, stage: .installing)) { legacyChoices.append($0) }
+        check(legacyChoices == [.skip] && legacyDiscovered == 1 && quiet.cancellingLegacyInstaller, "inherited unapproved installer is cancelled before recaching")
         quiet.cancelForApplicationQuit()
-        check(quitChoices == [.skip, .skip], "ordinary quit while ready cancels the prepared installation")
+        quiet.showUpdateFound(with: item, state: SPUUserUpdateState(userInitiated: false, stage: .installing)) { legacyChoices.append($0) }
+        check(legacyChoices == [.skip, .skip], "legacy callback during quit also cancels")
         quiet.finishUpdateCycle()
         let shows = UpdatePanel.shows
         quiet.showUpdaterError(NSError(domain: NSURLErrorDomain, code: -1009)) { acknowledgements += 1 }
-        check(UpdatePanel.shows == shows && quiet.status.readyVersion == nil, "background errors clear readiness without UI")
-        quiet.canPrepareInBackground = { false }
-        var resumedChoices = [SPUUserUpdateChoice]()
-        quiet.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false, stage: .installing)) { resumedChoices.append($0) }
-        check(quiet.status.readyVersion != nil && resumedChoices.isEmpty, "a genuine prepared installer is held even if app permissions changed")
-        quiet.cancelForApplicationQuit()
-        check(resumedChoices == [.skip], "ordinary quit cannot dismiss a resumed installer into install-on-quit")
-        quiet.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false, stage: .installing)) { resumedChoices.append($0) }
-        check(resumedChoices == [.skip, .skip], "resumed preparation arriving during quit is also cancelled")
-        quiet.finishUpdateCycle()
-        var permissionChoice: SPUUserUpdateChoice?
-        quiet.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { permissionChoice = $0 }
-        check(permissionChoice == .dismiss && UpdatePanel.shows == shows, "non-writable installation cannot request administrator interaction in background")
-        var manualCancelled = 0
-        quiet.showUserInitiatedUpdateCheck { manualCancelled += 1 }
+        check(UpdatePanel.shows == shows, "background errors do not present UI")
+        var cancelled = 0
+        quiet.showUserInitiatedUpdateCheck { cancelled += 1 }
         let staleCancel = UpdatePanel.secondary!
-        quiet.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: true)) { replies.append($0) }
-        quiet.showDownloadInitiated { manualCancelled += 1 }
+        quiet.showUpdateFound(with: item, state: SPUUserUpdateState(userInitiated: true)) { _ in }
+        quiet.showDownloadInitiated { cancelled += 1 }
         quiet.showDownloadDidStartExtractingUpdate(); staleCancel()
-        check(manualCancelled == 0, "manual progress keeps callback generations and cannot cancel extracted update")
-        quiet.showReady { installReplies.append($0) }
-        check(quiet.status.readyVersion != nil && !quiet.installationApproved, "manual check also stops at ready instead of restarting on its own")
+        check(cancelled == 0, "obsolete checking cancellation cannot cancel later extraction")
         quiet.finishUpdateCycle()
         let configuration: [String: Any] = ["MacOSXUpdatesEnabled": true, "SUPublicEDKey": Data(repeating: 0, count: 32).base64EncodedString(), "SUFeedURL": "https://fixture.invalid/appcast.xml", "SUVerifyUpdateBeforeExtraction": true, "SURequireSignedFeed": true, "SUSignedFeedFailureExpirationInterval": 0, "SUAllowsAutomaticUpdates": false]
-        let lifecycle = UpdateUserDriver(); lifecycle.canPrepareInBackground = { true }
         let domain = "cc.anjing.update.controller.fixture." + UUID().uuidString
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }
-        let controller = UpdateController(configuration: configuration, driver: lifecycle, defaults: defaults, quitGracePeriod: 0.02)
-        controller.start(); let updater = SPUUpdater.latest!
-        lifecycle.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { _ in }
-        var cancelChoices = [SPUUserUpdateChoice](), quitResults = [Bool]()
-        lifecycle.showReady { cancelChoices.append($0) }
+        let cache = VerifiedUpdateArchiveCache(feedURL: URL(string: "https://fixture.invalid")!, key: Data())
+        let lifecycle = UpdateUserDriver()
+        let controller = UpdateController(configuration: configuration, driver: lifecycle, defaults: defaults, archiveCache: cache)
+        controller.start()
+        lifecycle.showUpdateFound(with: item, state: SPUUserUpdateState(userInitiated: false)) { _ in }
+        check(cache.isPreparing && !controller.canCheckForUpdates, "controller owns exactly one background cache preparation")
+        let package = VerifiedUpdatePackage(archive: archive, file: URL(fileURLWithPath: "/private-fixture/update.zip"), feed: nil)
+        cache.isPreparing = false; cache.onReady?(package)
+        check(controller.status.readyVersion != nil, "controller exposes only verified cache completion")
+        controller.activateUpdate(allowRestart: false)
+        check(!controller.installationApproved, "queued check still requires explicit prepared-update choice")
+        UpdatePanel.secondary?()
+        controller.activateUpdate(allowRestart: true)
+        check(controller.installationApproved, "explicit ready action starts exact cached handoff")
+        var authorized = [SPUUserUpdateChoice]()
+        lifecycle.showUpdateFound(with: item, state: SPUUserUpdateState(userInitiated: true)) { authorized.append($0) }
+        check(authorized == [.install], "production controller authorizes matching item only after explicit handoff")
+        let request = NSMutableURLRequest(url: URL(string: "https://fixture.invalid/update.zip")!)
+        controller.updater(SPUUpdater.latest!, willDownloadUpdate: item, with: request)
+        check(request.url?.host == "127.0.0.1", "production controller routes exact authorized ZIP to private cache relay")
+        var quitResults = [Bool]()
         controller.prepareForApplicationQuit { quitResults.append($0) }
-        check(cancelChoices == [.skip] && quitResults.isEmpty, "controller waits for Sparkle cycle completion before normal quit")
-        controller.updater(updater, didFinishUpdateCycleFor: .fixture, error: nil)
-        check(quitResults.isEmpty, "cycle completion does not reply while still inside Sparkle's callback")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-        check(quitResults == [true], "cancel cleanup permits normal quit on next run-loop turn")
-        lifecycle.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { _ in }
-        lifecycle.showDownloadDidStartExtractingUpdate()
-        controller.prepareForApplicationQuit { quitResults.append($0) }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.04))
-        check(quitResults == [true, false], "hung preparation cancels the quit request instead of allowing an unapproved install")
-        controller.updater(updater, didFinishUpdateCycleFor: .fixture, error: nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-        check(quitResults == [true, false], "late abort callback cannot revive a timed-out quit")
+        check(quitResults == [true] && !cache.isPreparing, "cache-only quit requires no installer handshake")
+        let domain2 = domain + ".receipt", receiptDefaults = UserDefaults(suiteName: domain2)!
+        defer { receiptDefaults.removePersistentDomain(forName: domain2) }
+        let receiptDriver = UpdateUserDriver()
+        let receiptController = UpdateController(configuration: configuration, driver: receiptDriver, defaults: receiptDefaults)
+        receiptController.start()
+        let receiptKey = "updates.pendingExplicitInstall.v1"
+        receiptDriver.showCachedReady(archive) {}
+        check(receiptDefaults.data(forKey: receiptKey) == nil, "cache readiness does not persist consent")
+        receiptDriver.restartIfReady()
+        let receipt = try! JSONDecoder().decode(UpdateInstallReceipt.self, from: receiptDefaults.data(forKey: receiptKey)!)
+        check(receipt.build == "30" && receipt.version == "0.0.30", "explicit target recorded before handoff")
+        receiptDriver.showUpdateInstalledAndRelaunched(true) {}
+        check(receiptDefaults.data(forKey: receiptKey) != nil, "old process cannot erase new-process recovery marker")
+        var oldConfiguration = configuration; oldConfiguration["CFBundleVersion"] = "29"
+        let older = UpdateController(configuration: oldConfiguration, defaults: receiptDefaults); older.start()
+        check(older.status == .retry("0.0.30"), "old-version restart never claims cached readiness")
+        oldConfiguration["CFBundleVersion"] = "31"
+        let newer = UpdateController(configuration: oldConfiguration, defaults: receiptDefaults); newer.start()
+        check(newer.status == .idle && receiptDefaults.data(forKey: receiptKey) == nil, "actual expected or newer running build clears marker")
         let sequence = DeferredTermination()
         var cleanupCount = 0, exitReplies = [Bool]()
         sequence.request(prepare: { $0(true); $0(false) }, cleanup: { cleanupCount += 1; $0(); $0() }, reply: { exitReplies.append($0) })
@@ -179,23 +198,6 @@ enum UpdatePanelProgress { case hidden, indeterminate, fraction(Double) }
         refused.request(prepare: { $0(false) }, cleanup: { _ in fatalError("refused quit stopped modules") }, reply: { exitReplies.append($0) })
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         check(exitReplies == [true, false] && !refused.isPending, "refusing update cleanup preserves current modules and permits a later quit retry")
-        let receiptKey = "updates.pendingExplicitInstall.v1"
-        lifecycle.showUpdateFound(with: SUAppcastItem(), state: SPUUserUpdateState(userInitiated: false)) { _ in }
-        lifecycle.showReady { _ in }
-        check(defaults.data(forKey: receiptKey) == nil, "preparation alone cannot persist installation consent")
-        lifecycle.restartIfReady()
-        let receipt = try! JSONDecoder().decode(UpdateInstallReceipt.self, from: defaults.data(forKey: receiptKey)!)
-        check(receipt.build == "30" && receipt.version == "0.0.30", "explicit ready click records the expected build before installation handoff")
-        lifecycle.showUpdateInstalledAndRelaunched(true) {}
-        check(defaults.data(forKey: receiptKey) != nil, "the replaced old process cannot claim it verified a newly launched version")
-        var oldConfiguration = configuration; oldConfiguration["CFBundleVersion"] = "29"
-        let older = UpdateController(configuration: oldConfiguration, defaults: defaults)
-        older.start()
-        check(older.status == .retry("0.0.30") && defaults.data(forKey: receiptKey) != nil, "relaunching the old version offers a check retry, never a false ready restart")
-        oldConfiguration["CFBundleVersion"] = "31"
-        let newer = UpdateController(configuration: oldConfiguration, defaults: defaults)
-        newer.start()
-        check(newer.status == .idle && defaults.data(forKey: receiptKey) == nil, "only an actually running expected or newer build clears the recovery marker")
         var menuIntent = UpdateMenuIntent()
         menuIntent.beginTracking(); menuIntent.receive(.ready("1"))
         check(menuIntent.displayStatus == .idle && !menuIntent.canActivate && !menuIntent.allowsRestart, "background readiness cannot rewrite a tracked check into restart consent")
@@ -205,6 +207,6 @@ enum UpdatePanelProgress { case hidden, indeterminate, fraction(Double) }
         check(menuIntent.allowsRestart && menuIntent.canActivate, "reopening the ready menu makes restart intent explicit")
         menuIntent.receive(.ready("2")); menuIntent.endTracking()
         check(!menuIntent.allowsRestart, "a different unseen target also needs fresh consent")
-        print("PASS update presentation: \(checks) checks; silent prepare, verified readiness, busy/retry consent, cancel-on-quit in all stages, no stale callbacks and manual fallback; mocked UI/Sparkle")
+        print("PASS update presentation: \(checks) checks; download-only discovery, explicit cached handoff, guarded retries, receipts and frozen menu intent; mocked UI/Sparkle")
     }
 }

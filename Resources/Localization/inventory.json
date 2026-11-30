@@ -6274,7 +6274,7 @@
       "multiline": false
     }
   ],
-  "后台下载并准备更新，点击后才安装并重启": [
+  "后台下载并验签，点击后安装并重启": [
     {
       "file": "Sources/MacOSX/Updates/UpdateUserDriver.swift",
       "line": 65,

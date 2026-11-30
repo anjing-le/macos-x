@@ -181,7 +181,8 @@ final class SketchWindowHeader: SketchSurface {
             .filter { !$0.isHidden }.map { $0.frame.maxX }.max().map { $0 + 12 } ?? 20
         accessory?.isHidden = compact
         accessory?.frame = NSRect(x: bounds.width - 140, y: (bounds.height - 30) / 2, width: 68, height: 30)
-        let trailing = compact || update.isHidden ? bounds.width - 24 : (accessory?.frame.minX ?? update.frame.minX) - 12
+        let trailingControls = [update] + [accessory].compactMap { $0 }.filter { !$0.isHidden }
+        let trailing = compact ? bounds.width - 24 : trailingControls.map { $0.frame.minX - 12 }.min() ?? (bounds.width - 24)
         let available = max(0, trailing - leading)
         // English module names need more room in narrow windows; preserve the full title.
         var pointSize: CGFloat = 20
