@@ -1,5 +1,6 @@
 import MacOSXCore
 import AppKit
+import OSLog
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
@@ -7,7 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private let modules = ModuleCoordinator()
     private var client: ToolboxWindowController?
     private var about: AboutWindowController?
-    private let termination = DeferredTermination()
+    private let termination = ApplicationTermination()
+    private let lifecycle = Logger(subsystem: "cc.anjing.macos-x", category: "lifecycle")
     private var appUpdateItem: NSMenuItem?
     private var appUpdateIntent = UpdateMenuIntent()
     private lazy var menuBar = MenuBarController(
@@ -36,13 +38,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             self?.client?.setUpdateStatus(status); self?.menuBar.setUpdateStatus(status)
             self?.appUpdateIntent.receive(status); self?.refreshAppUpdateCommand()
         }
-        updates.restartBlockReason = { [weak self] in self?.modules.updateRestartBlockReason }
+        updates.restartBlockReason = { [weak self] in self?.updateRestartBlockReason }
         updates.presentationWindow = { [weak self] in self?.client?.window }
         updates.start()
         prepareClient()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !termination.isPending else { lifecycle.notice("Reopen ignored while terminating"); return false }
         showClient()
         return true
     }
@@ -51,15 +54,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationWillTerminate(_ notification: Notification) { menuBar.stop(); modules.stop() }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !termination.isPending else { return .terminateLater }
-        if updates.installationApproved, let reason = modules.updateRestartBlockReason {
-            updates.showBlockedRestart(reason); return .terminateCancel
+    private var updateRestartBlockReason: String? {
+        if let identifier = Bundle.main.bundleIdentifier, !ApplicationInstance.otherProcesses(identifier: identifier).isEmpty {
+            return AppLanguage.text("另一个 macos-x 仍在运行，请先退出重复实例再更新。")
         }
-        termination.request(prepare: updates.prepareForApplicationQuit,
-                            cleanup: modules.prepareToTerminate,
-                            reply: { sender.reply(toApplicationShouldTerminate: $0) })
-        return .terminateLater
+        return modules.updateRestartBlockReason
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        lifecycle.info("Quit requested pid=\(getpid()) pending=\(self.termination.isPending)")
+        let start = ProcessInfo.processInfo.systemUptime
+        return termination.request(sender, canBegin: { [self] in
+            if updates.installationApproved, let reason = updateRestartBlockReason {
+                updates.showBlockedRestart(reason); return false
+            }
+            return true
+        }, prepare: { [self] reply in
+            lifecycle.info("Quit updater cleanup begin")
+            updates.prepareForApplicationQuit { [self] allowed in
+                lifecycle.info("Quit updater cleanup end allowed=\(allowed)"); reply(allowed)
+            }
+        }, cleanup: modules.prepareToTerminate, didReply: { [self] allowed in
+            lifecycle.info("Quit reply allowed=\(allowed) elapsed=\(ProcessInfo.processInfo.systemUptime - start)")
+        })
     }
 
     private func prepareClient() {

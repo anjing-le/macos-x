@@ -264,3 +264,5 @@
 - 常用部件温度采用“18 pt 原生手绘小图标＋部件名称＋摄氏度”并列：CPU 芯片、GPU 板卡、电池、硬盘、内存条、主板、静态风扇。保持数值右对齐、宽窄布局和原可访问名称；图标仅辅助识别，不表示电量／健康阈值，不引入图片资源、动画、计时器或额外硬件读取。
 
 - 同一 macOS 版本分别编译并发布 arm64（Apple Silicon/M 系列）和 x86_64（Intel）的 DMG/ZIP；主程序和两个转换 worker 必须原生匹配，每个嵌套 Mach-O 必须包含目标架构，不靠改文件名或标签冒充。旧 ARM `appcast.xml` 地址保持，Intel 独立 `appcast-intel.xml`，各自 Ed25519 签名；首个 Intel 通道仅允许显式、固定边界的初始化，后续使用真实上一版 Intel 基线。GitHub 发布页双下载入口，官网此次不动。原生 ARM/Intel CI 分别确认 uname、全回归与安装包，交叉编译不冒充 Intel 运行验收。详见 docs/architectures.md。
+
+- 更新退出统一走 MacOSXApplication / ApplicationTermination：终止入口从主 dispatch 调用或 AppleEvent 转交到 RunLoop，清理只执行一次。AppKit 在异步允许退出后可再次询问，此时必须返回 terminateNow，不能把已完成许可继续当作 terminateLater。拒绝仍可重试，不跳过录屏封装／文件清理，不强退其他实例。启动以用户目录内 O_CLOEXEC 文件锁原子保证单实例，锁文件永不主动 unlink；重复启动只唤回主实例，旧版已启动时不再创建模块。显式更新发现其他同产品实例先阻止重启。lifecycle 日志记录启动 build/PID、同步停止与异步模块清理阶段及耗时，不记录用户文件或传输内容。隔离回归须覆盖外部 NSRunningApplication.terminate AppleEvent、无鼠标键盘输入、主 dispatch 入口、重复请求、拒绝后重试、并发启动与崩溃释放锁；不得操作用户安装版。

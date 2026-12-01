@@ -95,3 +95,35 @@ claiming that it observed a successful new-process launch.
 
 The first upgrade into this version runs through the previous client's updater.
 The new flow applies after that upgrade, when a subsequent update is available.
+
+## 0.0.174 termination and process ownership
+
+A private native reproduction confirmed that AppleEvent termination may ask the
+delegate again after asynchronous cleanup has already approved termination.
+Returning terminateLater again loses the completed reply and can leave the process
+waiting indefinitely. ApplicationTermination distinguishes approved, pending and
+new attempts; an approved re-query returns terminateNow without repeating cleanup.
+MacOSXApplication moves terminate entry to RunLoop before AppKit's nested wait,
+including calls originating on the main dispatch queue. No input events are posted.
+
+The entry point obtains an atomic, per-user bundle-identity flock lease before
+constructing the delegate or modules. It holds the descriptor for its lifetime,
+uses CLOEXEC and rejects symlink/non-owner/non-regular lock files. Never unlink a
+held lease. Duplicate launches post one local reopen request and exit; a crash
+releases the descriptor automatically. Already launched legacy clients are kept
+and activated rather than killed. An update click refuses to proceed while another
+same-identity process exists. Reopen during shutdown cannot revive the UI.
+
+Lifecycle logs record build/PID, synchronous stop phases, each asynchronous module
+completion and final reply duration, without filenames, file content or peer names.
+Native private-process tests call NSRunningApplication.terminate from a separate
+helper (the real quit AppleEvent), wait without mouse/key events, repeat quit,
+refuse then retry, start eight concurrent secondary processes, and kill only their
+own primary fixture to verify lock recovery. Production termination and lease code
+are compiled directly into that fixture. A post-cleanup re-query must return Now.
+These tests run in both native CI jobs in addition to real Sparkle cache tests.
+
+An already running older client cannot acquire this fix from changed disk bytes.
+The first upgrade still executes its old shutdown code. Only a genuinely new
+0.0.174 process gains the new lifecycle behavior; installation and current-process
+version remain separate verification results.

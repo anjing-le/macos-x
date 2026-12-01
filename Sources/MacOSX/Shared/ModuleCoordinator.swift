@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import ApplicationServices
 import MacOSXCore
 
@@ -331,26 +332,37 @@ final class ModuleCoordinator {
         return nil
     }
     func prepareToTerminate(completion: @escaping () -> Void) {
+        let logger = Logger(subsystem: "cc.anjing.macos-x", category: "lifecycle")
         terminating = true
         if let activeObserver { NotificationCenter.default.removeObserver(activeObserver); self.activeObserver = nil }
-        input.stop()
-        fileActions?.stop(); wheel?.stop(); switcher?.stop(); layout?.stop(); systemStatus?.stop(); menuBarShelf?.stop(); nearbyTransfer?.stop()
+        let stops: [(String, () -> Void)] = [
+            ("input", input.stop), ("file", { self.fileActions?.stop() }),
+            ("wheel", { self.wheel?.stop() }), ("switcher", { self.switcher?.stop() }),
+            ("layout", { self.layout?.stop() }), ("monitor", { self.systemStatus?.stop() }),
+            ("shelf", { self.menuBarShelf?.stop() }), ("transfer", { self.nearbyTransfer?.stop() })
+        ]
+        for (name, stop) in stops {
+            let start = ProcessInfo.processInfo.systemUptime
+            logger.info("Quit synchronous stop begin name=\(name, privacy: .public)")
+            stop()
+            logger.info("Quit synchronous stop end name=\(name, privacy: .public) elapsed=\(ProcessInfo.processInfo.systemUptime - start)")
+        }
         let fileTasks=Array(finishingFileActions.values)+(fileActions.map {[$0]} ?? [])
         let captures = Array(finishingCaptures.values) + (capture.map { [$0] } ?? [])
         let transfers = Array(finishingTransfers.values) + (nearbyTransfer.map { [$0] } ?? [])
-        guard !captures.isEmpty || !transfers.isEmpty || !fileTasks.isEmpty else { DispatchQueue.main.async { completion() }; return }
-        var outstanding = captures.count + transfers.count + fileTasks.count
-        for module in fileTasks {module.prepareToTerminate {outstanding -= 1;if outstanding==0 {completion()}}}
-        for module in transfers {
-            module.prepareToTerminate {
-                outstanding -= 1
-                if outstanding == 0 { completion() }
-            }
-        }
-        for module in captures {
-            module.prepareToTerminate {
-                outstanding -= 1
-                if outstanding == 0 { completion() }
+        var tasks: [(String, (@escaping () -> Void) -> Void)] = []
+        for (index, module) in fileTasks.enumerated() { tasks.append(("file-\(index)", module.prepareToTerminate)) }
+        for (index, module) in transfers.enumerated() { tasks.append(("transfer-\(index)", { module.prepareToTerminate(completion: $0) })) }
+        for (index, module) in captures.enumerated() { tasks.append(("capture-\(index)", { module.prepareToTerminate(completion: $0) })) }
+        guard !tasks.isEmpty else { logger.info("Quit module cleanup empty"); completion(); return }
+        var pending = Set(tasks.indices)
+        for (index, task) in tasks.enumerated() {
+            let start = ProcessInfo.processInfo.systemUptime
+            logger.info("Quit module begin name=\(task.0, privacy: .public)")
+            task.1 {
+                guard pending.remove(index) != nil else { return }
+                logger.info("Quit module end name=\(task.0, privacy: .public) elapsed=\(ProcessInfo.processInfo.systemUptime - start) remaining=\(pending.count)")
+                if pending.isEmpty { completion() }
             }
         }
     }

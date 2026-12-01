@@ -21,7 +21,7 @@ enum UpdatePanelProgress { case hidden, indeterminate, fraction(Double) }
 /// Private real-engine fixture. No installation is ever approved to the installer;
 /// handoff mode deliberately blocks the final ready callback and cancels it.
 @MainActor final class FixtureDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
-    let driver = UpdateUserDriver(), termination = DeferredTermination()
+    let driver = UpdateUserDriver(), termination = ApplicationTermination()
     var updater: SPUUpdater?
     var availability: NSKeyValueObservation?
     var cache: VerifiedUpdateArchiveCache!
@@ -111,13 +111,12 @@ enum UpdatePanelProgress { case hidden, indeterminate, fraction(Double) }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         precondition(allowedToQuit)
-        termination.request(prepare: { $0(true) }, cleanup: { $0() }, reply: { sender.reply(toApplicationShouldTerminate: $0) })
-        return .terminateLater
+        return termination.request(sender, prepare: { $0(true) }, cleanup: { $0() })
     }
 }
 @main struct LifecycleFixture {
     @MainActor static func main() {
-        _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory)
+        _ = MacOSXApplication.shared; NSApp.setActivationPolicy(.accessory)
         let identifier = Bundle.main.bundleIdentifier!
         UserDefaults.standard.removePersistentDomain(forName: identifier)
         let delegate = FixtureDelegate(report: URL(fileURLWithPath: CommandLine.arguments[1]), mode: CommandLine.arguments[2])

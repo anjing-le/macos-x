@@ -84,6 +84,7 @@ jobs:
           zsh tools/run-update-presentation-regression.sh
           MACOSX_TEST_LANGUAGE=en zsh tools/run-update-presentation-regression.sh
           python3 tools/run-update-sparkle-lifecycle.py
+          python3 tools/run-application-lifecycle-regression.py
       - name: Check real Sparkle architecture feed routing without update requests
         run: zsh tools/run-update-architecture-feed-regression.sh
       - name: Check shared prompt layouts, preferences and keyboard selection

@@ -6389,5 +6389,13 @@
       "raw": false,
       "multiline": false
     }
+  ],
+  "另一个 macos-x 仍在运行，请先退出重复实例再更新。": [
+    {
+      "file": "Sources/MacOSX/AppDelegate.swift",
+      "line": 58,
+      "raw": false,
+      "multiline": false
+    }
   ]
 }

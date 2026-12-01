@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='macos-x-private-sparkle-') as tmp:
     executable = root/'Fixture'
     subprocess.run(['xcrun','swiftc','-parse-as-library','-I',str(binary/'Modules'),*map(str,(binary/'MacOSXCore.build').glob('*.swift.o')),
                     '-F',str(framework),'-framework','Sparkle','-Xlinker','-rpath','-Xlinker','@executable_path/../Frameworks',
-                    str(repo/'Sources/MacOSX/Updates/UpdateUserDriver.swift'),str(repo/'Sources/MacOSX/Updates/VerifiedUpdateArchive.swift'),str(repo/'Sources/MacOSX/Updates/UpdateArchiveRelay.swift'),str(repo/'tools/update-sparkle-lifecycle.swift'),'-o',str(executable)],check=True)
+                    str(repo/'Sources/MacOSX/Shared/ApplicationLifecycle.swift'),str(repo/'Sources/MacOSX/Updates/UpdateUserDriver.swift'),str(repo/'Sources/MacOSX/Updates/VerifiedUpdateArchive.swift'),str(repo/'Sources/MacOSX/Updates/UpdateArchiveRelay.swift'),str(repo/'tools/update-sparkle-lifecycle.swift'),'-o',str(executable)],check=True)
     server = http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(QuietHandler,directory=str(root)))
     thread = threading.Thread(target=server.serve_forever,daemon=True); thread.start()
     try:

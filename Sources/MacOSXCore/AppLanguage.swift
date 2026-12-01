@@ -787,5 +787,6 @@ public enum AppLanguage {
         "请先等待文件操作完成，再更新。": "Wait for the file operation to finish before updating.",
         "上次更新未完成 · 点击重新检查": "Previous update did not finish · Click to check again",
         "后台下载并验签，点击后安装并重启": "Download and verify in the background. Click to install and restart.",
+        "另一个 macos-x 仍在运行，请先退出重复实例再更新。": "Another macos-x instance is running. Quit the duplicate instance before updating.",
     ]
 }
