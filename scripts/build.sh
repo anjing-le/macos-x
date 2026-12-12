@@ -4,8 +4,8 @@ set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 configuration=release
 output_dir="$root_dir/dist"
-version=0.0.174
-build_number=176
+version=0.0.175
+build_number=177
 sign_identity="${MACOSX_SIGN_IDENTITY:-}"
 sign_keychain="${MACOSX_SIGN_KEYCHAIN:-}"
 local_signing=false
@@ -16,7 +16,7 @@ feed_url="${MACOSX_FEED_URL:-}"
 usage() {
     cat <<'USAGE'
 Usage: scripts/build.sh [--disable-updates] [--configuration debug|release]
-       [--version 0.0.174] [--build-number 176] [--output-dir path]
+       [--version 0.0.175] [--build-number 177] [--output-dir path]
        [--sign-identity pinned-certificate-SHA1 | "Apple Development: ..." | "Developer ID Application: ..."]
        [--sign-keychain path] [--arch arm64|x86_64]
 Default: host architecture, OTA enabled; an explicit certificate identity is required.

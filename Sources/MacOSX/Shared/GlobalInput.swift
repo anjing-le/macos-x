@@ -225,7 +225,7 @@ final class GlobalInput {
     }
 
     func configure(bindings: [ShortcutAction: ShortcutBinding], switcherReady: Bool) -> [ShortcutAction: String] {
-        if self.switcherReady != switcherReady || desired.filter { $0.value.kind == .doubleModifier } != bindings.filter { $0.value.kind == .doubleModifier } {
+        if self.switcherReady != switcherReady || desired.filter({ $0.value.kind == .doubleModifier }) != bindings.filter({ $0.value.kind == .doubleModifier }) {
             invalidateTap()
         }
         desired = bindings; self.switcherReady = switcherReady

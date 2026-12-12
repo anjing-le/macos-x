@@ -240,6 +240,21 @@ import AppKit
         precondition(NSCursor.current === NSCursor.arrow,"Closed editor events cannot revive its cursor")
         print("PASS cursor ownership: repeated selection/edit transitions, native cursor rects, bounded tracking, tool cursors, toolbar and close")
     }
+    func verifyNewerClipboard(_ board: NSPasteboard, ocr: Bool) {
+        let gate = DispatchSemaphore(value: 0)
+        queue.async { _ = gate.wait(timeout: .now()+3) }
+        if ocr { copyRecognizedText() } else { copyCurrentImage() }
+        precondition(exporting || recognition != nil)
+        board.clearContents()
+        precondition(board.setString("newer", forType: .string))
+        gate.signal()
+        let deadline = Date().addingTimeInterval(4)
+        while (exporting || recognition != nil) && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        precondition(!closed && !exporting && recognition == nil && board.string(forType: .string) == "newer")
+        close()
+    }
     func verifyCopyExitFixture(board: NSPasteboard, action: Int) {
         let region = window.frame, base = canvas.base
         annotations = [CaptureAnnotation(tool: .rectangle, points: [CGPoint(x: 20,y: 20), CGPoint(x: 80,y: 70)], ink: .red, width: 3)]
@@ -497,6 +512,22 @@ import AppKit
         func key(_ pin:PinEntry,copyText:Bool)->NSEvent {
             NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:copyText ? [.command,.shift] : .command,timestamp:0,
                 windowNumber:pin.window.windowNumber,context:nil,characters:"c",charactersIgnoringModifiers:"c",isARepeat:false,keyCode:8)!
+        }
+        for ocr in [true,false] {
+            let queue = DispatchQueue(label: "pin-newer-clipboard")
+            let gate = DispatchSemaphore(value: 0)
+            let pin = PinEntry(image: source,frame: frame,queue: queue,clipboard: board,textRecognizer: { _,_ in "late" })
+            defer { pin.dispose() }
+            queue.async { _ = gate.wait(timeout: .now()+4) }
+            if ocr { pin.copyRecognizedText() } else { pin.copyImage() }
+            precondition(pin.recognition != nil || pin.exporting)
+            board.clearContents(); precondition(board.setString("newer",forType: .string))
+            gate.signal()
+            let deadline = Date().addingTimeInterval(4)
+            while (pin.recognition != nil || pin.exporting) && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            precondition(!pin.exporting && pin.recognition == nil && board.string(forType: .string) == "newer")
         }
         for result:Result<String,Error> in [.success("PIN TEXT"),.success(" \n"),.failure(CaptureFailure.unavailable)] {
             for keyboard in [false,true] {
@@ -847,6 +878,10 @@ import AppKit
         pinEntry.dispose()
         let region = CGRect(x: 20, y: 40, width: 100, height: 80)
         let copyBoard = NSPasteboard.withUniqueName()
+        for ocr in [true,false] {
+            let pending = CaptureEditor(image: image,selectionFrame: region,defaults: defaults,clipboard: copyBoard,textRecognizer: { _,_ in "late" })
+            pending.verifyNewerClipboard(copyBoard, ocr: ocr)
+        }
         for action in 0..<5 {
             let screenshot = CaptureEditor(image: image,selectionFrame: region,defaults: defaults,clipboard: copyBoard)
             screenshot.verifyCopyExitFixture(board: copyBoard,action: action)

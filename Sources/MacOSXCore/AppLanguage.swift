@@ -788,5 +788,7 @@ public enum AppLanguage {
         "上次更新未完成 · 点击重新检查": "Previous update did not finish · Click to check again",
         "后台下载并验签，点击后安装并重启": "Download and verify in the background. Click to install and restart.",
         "另一个 macos-x 仍在运行，请先退出重复实例再更新。": "Another macos-x instance is running. Quit the duplicate instance before updating.",
+        "剪贴板已更新，请重新复制。": "The clipboard changed. Copy again to retry.",
+        "图片无法读取": "Unreadable image",
     ]
 }

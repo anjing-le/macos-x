@@ -273,7 +273,8 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
         case 8 where command: copyImage(closeAfter: !editingPin)
         case 8 where event.modifierFlags.contains(.option):
             if let value = colorAtPointer?(event.modifierFlags.contains(.shift)) {
-                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(value, forType: .string)
+                clipboard.clearContents()
+                guard clipboard.setString(value, forType: .string) else { showStatus(AppLanguage.text("复制失败")); return true }
                 close()
             }
         case 1 where command: saveImage()
@@ -527,6 +528,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
         finishText(commit: true)
         canvas.commitDraft()
         let request = CaptureTextRecognition.request(), base = canvas.base, marks = annotations, lifetime = lifetime, recognize = textRecognizer
+        let clipboardRevision = clipboard.changeCount
         recognition = request; recognitionButton.isEnabled = false
         showStatus(AppLanguage.text("正在提取文字…"))
         queue.async { [weak self] in
@@ -545,6 +547,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
                 self.recognition = nil; self.recognitionButton.isEnabled = true
                 switch result {
                 case .success(let text) where !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+                    guard self.clipboard.changeCount == clipboardRevision else { self.showStatus(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
                     self.clipboard.clearContents()
                     guard self.clipboard.setString(text, forType: .string) else { self.showStatus(AppLanguage.text("复制失败")); return }
                     self.showStatus(AppLanguage.text("文字已复制"))
@@ -713,6 +716,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
     private func copyImage(closeAfter: Bool = false) {
         guard beginExport() else { return }
+        let clipboardRevision = clipboard.changeCount
         render(onFailure: { [weak self] in self?.exporting = false; self?.updateSelectionInput() }) { [weak self] image in
             guard let self else { return }
             let lifetime = self.lifetime
@@ -723,6 +727,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
                     guard let self, !self.closed else { return }
                     self.exporting = false; self.updateSelectionInput()
                     guard let data else { self.showStatus(AppLanguage.text("图像编码失败，未修改剪贴板。")); return }
+                    guard self.clipboard.changeCount == clipboardRevision else { self.showStatus(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
                     self.clipboard.clearContents()
                     guard self.clipboard.setData(data, forType: .png) else { self.showStatus(AppLanguage.text("复制失败。")); return }
                     self.onCopied?(); self.onExport?(); self.showStatus(AppLanguage.text("已复制。"))

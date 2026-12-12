@@ -157,6 +157,8 @@ final class CaptureModule: NSObject {
         }
         let ticket = captureTicket
         if case .edit = result { editorPending = true }
+        let clipboardRevision: Int?
+        if case .copy = result { clipboardRevision = NSPasteboard.general.changeCount } else { clipboardRevision = nil }
         setStatus(AppLanguage.text("正在处理…"))
         work.async { [weak self] in
             guard ticket?.valid == true else { return }
@@ -183,6 +185,11 @@ final class CaptureModule: NSObject {
                         self.captureInProgress = true
                         self.selection.completeRangeCopy(error: AppLanguage.text("截图编码失败 · ⌘C 重试，Esc 退出"))
                         self.setStatus(AppLanguage.text("截图编码失败，未修改剪贴板。")); return
+                    }
+                    guard NSPasteboard.general.changeCount == clipboardRevision else {
+                        self.captureInProgress = true
+                        self.selection.completeRangeCopy(error: AppLanguage.text("剪贴板已更新，请重新复制。"))
+                        self.setStatus(AppLanguage.text("剪贴板已更新，请重新复制。")); return
                     }
                     NSPasteboard.general.clearContents()
                     guard NSPasteboard.general.setData(data, forType: .png) else {

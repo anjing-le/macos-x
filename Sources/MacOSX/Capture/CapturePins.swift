@@ -328,6 +328,7 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
         guard !closed,!exporting,!preparingEditor,editor == nil,recognition == nil else { return }
         let request=CaptureTextRecognition.request(), original=image, transform=transform, lifetime=lifetime, recognize=textRecognizer
         let ticket=CaptureImageService.Ticket();recognitionTicket=ticket
+        let clipboardRevision = clipboard.changeCount
         recognition=request; onStatus?(AppLanguage.text("正在提取文字…"))
         queue.async { [weak self] in
             let result:Result<String,Error> = autoreleasepool {
@@ -341,8 +342,10 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
                 self.recognition=nil;self.recognitionTicket=nil
                 switch result {
                 case .success(let text) where !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty:
+                    guard self.clipboard.changeCount == clipboardRevision else { self.onStatus?(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
                     self.clipboard.clearContents()
-                    self.onStatus?(self.clipboard.setString(text,forType:.string) ? AppLanguage.text("文字已复制") : AppLanguage.text("复制失败"))
+                    let copied = self.clipboard.setString(text,forType:.string)
+                    self.onStatus?(copied ? AppLanguage.text("文字已复制") : AppLanguage.text("复制失败"))
                 case .success: self.onStatus?(AppLanguage.text("未识别到文字"))
                 case .failure: self.onStatus?(AppLanguage.text("文字提取失败，请重试"))
                 }
@@ -402,6 +405,7 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
         guard !closed, !exporting else { return }
         cancelRecognition()
         exporting = true
+        let clipboardRevision = url == nil ? clipboard.changeCount : nil
         let image = image, transform = transform, lifetime = lifetime
         queue.async { [weak self] in
             let data: Data? = autoreleasepool {
@@ -417,8 +421,10 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
                 guard let data else { self.onStatus?(AppLanguage.text("贴图导出失败。")); return }
                 if url != nil { self.onStatus?(didSave ? AppLanguage.text("已保存贴图。") : AppLanguage.text("贴图保存失败。")) }
                 else {
-                    self.clipboard.clearContents(); self.clipboard.setData(data, forType: .png)
-                    self.onStatus?(AppLanguage.text("已复制贴图。"))
+                    guard self.clipboard.changeCount == clipboardRevision else { self.onStatus?(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
+                    self.clipboard.clearContents()
+                    let copied = self.clipboard.setData(data, forType: .png)
+                    self.onStatus?(copied ? AppLanguage.text("已复制贴图。") : AppLanguage.text("复制失败"))
                 }
             }
         }

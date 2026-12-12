@@ -141,10 +141,24 @@ struct VerifiedUpdatePackage: Sendable {
     }
 }
 
+/// Only whole percentages are presented. Filter on the serial delegate queue
+/// before scheduling any main-thread work, including during silent downloads.
+struct ArchiveProgressGate {
+    private var last = -1
+    mutating func advance(_ bytes: Int64, total: Int64) -> Bool {
+        guard total > 0, total <= VerifiedUpdateArchive.maximumBytes, (0...total).contains(bytes) else { return false }
+        let percent = Int(bytes * 100 / total)
+        guard percent > last else { return false }
+        last = percent
+        return true
+    }
+}
+
 /// One bounded download on a utility delegate queue; no credentials or cookies.
 private final class BoundedUpdateDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let url: URL, destination: URL, limit: Int64
     private let validate: @Sendable (URL) throws -> Void
+    private var progressGate = ArchiveProgressGate()
     private let progress: @Sendable (Int64) -> Void
     private let completion: @Sendable (Result<URL, Error>) -> Void
     private let lock = NSLock()
@@ -178,7 +192,7 @@ private final class BoundedUpdateDownload: NSObject, URLSessionDownloadDelegate,
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         if totalBytesWritten > limit { downloadTask.cancel(); finish(.failure(ArchiveCacheError.oversized)) }
-        else { progress(totalBytesWritten) }
+        else if progressGate.advance(totalBytesWritten, total: limit) { progress(totalBytesWritten) }
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         let temporary = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".partial")

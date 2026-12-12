@@ -24,7 +24,9 @@ final class CaptureShelfStore: @unchecked Sendable {
     private func file(_ id: UUID) -> URL { imageURL(id) }
     private func write(_ next: [Item]) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(next).write(to: manifest, options: .atomic)
+        let data = try JSONEncoder().encode(next)
+        guard data.count <= 131_072 else { throw Failure.message(AppLanguage.text("收纳目录索引过大，未加载。")) }
+        try data.write(to: manifest, options: .atomic)
         items = next
     }
     func load() throws -> [Item] {
@@ -41,14 +43,17 @@ final class CaptureShelfStore: @unchecked Sendable {
                   return positions.count <= 16 && positions.allSatisfy { !$0.key.isEmpty && $0.key.utf8.count <= 128 && $0.value.isFinite && (0...1).contains($0.value) }
               }) else { throw Failure.message(AppLanguage.text("收纳索引无效，未加载。")) }
         let valid = decoded.filter { item in
-            (try? file(item.id).resourceValues(forKeys: [.fileSizeKey]).fileSize) == item.bytes
+            // A changed file is still referenced. Retain its slot for recovery,
+            // but never decode or drag it until it matches the saved metadata.
+            FileManager.default.fileExists(atPath: file(item.id).path)
         }
         items = valid
         // Files left by an interrupted write are private to this directory.
-        let retained = Set(valid.map { $0.id.uuidString + ".png" })
+        let retained = Set(decoded.map { $0.id.uuidString + ".png" })
         for url in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [] {
             if url.pathExtension == "png", UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil,
-               !retained.contains(url.lastPathComponent) { try? FileManager.default.removeItem(at: url) }
+               !retained.contains(url.lastPathComponent),
+               (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { _ = unlink(url.path) }
         }
         return valid
     }
@@ -67,13 +72,34 @@ final class CaptureShelfStore: @unchecked Sendable {
         catch { try? FileManager.default.removeItem(at: file(item.id)); throw error }
         return item
     }
-    func image(_ id: UUID, maximum: Int? = nil) -> CGImage? {
-        guard let item = (items + (removed.map { [$0.0] } ?? [])).first(where: { $0.id == id }),
-              (try? file(id).resourceValues(forKeys: [.fileSizeKey]).fileSize) == item.bytes,
-              let source = CGImageSourceCreateWithURL(file(id) as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+    private func matches(_ item: Item) -> Bool {
+        let values = try? file(item.id).resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        return values?.isRegularFile == true && values?.isSymbolicLink == false && values?.fileSize == item.bytes
+    }
+
+    private func validatedSource(_ source: CGImageSource?, for item: Item) -> CGImageSource? {
+        guard let source,
+              CGImageSourceGetType(source) as String? == UTType.png.identifier,
+              CGImageSourceGetCount(source) == 1, CGImageSourceGetStatus(source) == .statusComplete,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               (properties[kCGImagePropertyPixelWidth] as? Int) == item.width,
               (properties[kCGImagePropertyPixelHeight] as? Int) == item.height else { return nil }
+        return source
+    }
+
+    // Already encoded by add(). Do not decode a full bitmap and recompress it on every copy.
+    func originalPNG(_ id: UUID) -> Data? {
+        guard let item = items.first(where: { $0.id == id }), matches(item),
+              let data = try? Data(contentsOf: file(id)), data.count == item.bytes,
+              validatedSource(CGImageSourceCreateWithData(data as CFData, nil), for: item) != nil else { return nil }
+        return data
+    }
+
+    func image(_ id: UUID, maximum: Int? = nil) -> CGImage? {
+        guard let item = items.first(where: { $0.id == id }) ?? removed.flatMap({ $0.0.id == id ? $0.0 : nil }),
+              matches(item),
+              let source = validatedSource(CGImageSourceCreateWithURL(file(id) as CFURL,
+                  [kCGImageSourceShouldCache: false] as CFDictionary), for: item) else { return nil }
         if let maximum {
             return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceThumbnailMaxPixelSize: maximum, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
@@ -108,7 +134,7 @@ final class CaptureShelfStore: @unchecked Sendable {
     func remove(_ id: UUID) throws {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         var next = items; let item = next.remove(at: index); try write(next)
-        if let previous = removed { try? FileManager.default.removeItem(at: file(previous.0.id)) }
+        if let previous = removed, matches(previous.0) { _ = unlink(file(previous.0.id).path) }
         removed = (item, index)
     }
     func undo() throws {

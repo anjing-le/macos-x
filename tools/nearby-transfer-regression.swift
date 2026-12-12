@@ -137,6 +137,25 @@ import MacOSXCore
         clipA.clearContents(); clipA.setData(png, forType: .png); a.paste()
         wait("clipboard image is a verified file transfer") { b.records.first?.kind == "image" && b.records.first?.state == .received && a.records.first?.state == .sent }
         let imageID = b.records[0].id
+        b.autoCopy = true
+        lb.held = true
+        a.paste()
+        wait("pause an image after its offer") { !lb.heldPackets.isEmpty }
+        clipB.clearContents(); precondition(clipB.setString("newer local copy", forType: .string))
+        lb.held = false
+        let acceptance = lb.heldPackets.removeFirst()
+        la.onData?(acceptance)
+        wait("finish the paused image") {
+            b.records.first?.id != imageID && b.records.first?.state == .received &&
+            a.records.first?.state == .sent && !b.hasActiveTransfers
+        }
+        precondition(clipB.string(forType: .string) == "newer local copy")
+        a.paste()
+        wait("automatic image copy still works when the clipboard stays unchanged") {
+            clipB.data(forType: .tiff) != nil && a.records.first?.state == .sent && !b.hasActiveTransfers
+        }
+        b.autoCopy = false
+        clipB.clearContents()
         var pinned: CGImage?
         b.onPin = { pinned = $0 }; b.copy(imageID, pin: true)
         wait("received image routes to pin action without clipboard") { pinned != nil }

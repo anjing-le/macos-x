@@ -6,6 +6,7 @@ import AppKit
 @MainActor final class CaptureShelf {
     typealias Item = CaptureShelfStore.Item
     private let store: CaptureShelfStore
+    private let clipboard: NSPasteboard
     private let presenting: Bool
     private let queue = DispatchQueue(label: "cc.anjing.macos-x.capture.shelf", qos: .userInitiated)
     private var records: [Item] = []
@@ -22,7 +23,8 @@ import AppKit
     private var isDraggingImage: Bool { panels.contains { $0.shelfView.externalDragging } }
     var canAdd: Bool { running && loaded && !busy && !isDraggingImage && records.count < CaptureShelfStore.limit }
 
-    init(directory: URL? = nil, presenting: Bool = true) {
+    init(directory: URL? = nil, presenting: Bool = true, clipboard: NSPasteboard = .general) {
+        self.clipboard = clipboard
         self.presenting = presenting
         let base = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("macos-x/CaptureShelf", isDirectory: true)
@@ -108,7 +110,7 @@ import AppKit
             let panel = ShelfPanel(screen: screen, records: records, thumbnails: thumbnails, presenting: presenting)
             panel.shelfView.canEdit = { [weak self] in self?.running == true && self?.busy == false }
             panel.shelfView.imageFileURL = { [weak self] id in
-                guard let self, self.running, !self.busy, self.records.contains(where: { $0.id == id }) else { return nil }
+                guard let self, self.running, !self.busy, self.thumbnails[id] != nil, self.records.contains(where: { $0.id == id }) else { return nil }
                 return self.store.imageURL(id)
             }
             panel.shelfView.onAction = { [weak self, weak panel] action in
@@ -147,19 +149,22 @@ import AppKit
         case .pin(let id), .copy(let id):
             busy = true; let expected = epoch, store = store
             let copy: Bool; if case .copy = action { copy = true } else { copy = false }
+            let revision = copy ? clipboard.changeCount : nil
             queue.async { [weak self, weak panel] in
-                let image = store.image(id)
-                let data = copy ? image.flatMap { CaptureEditor.pngData($0) } : nil
+                let image = copy ? nil : store.image(id)
+                let data = copy ? store.originalPNG(id) : nil
                 DispatchQueue.main.async { [weak self, weak panel] in
                     guard let self else { return }; self.busy = false
                     guard self.running, self.epoch == expected else { return }
                     defer { panel?.interactionOccurred() }
-                    guard let image else { self.onStatus?(AppLanguage.text("图片读取失败，原记录已保留。")); return }
                     if copy {
-                        guard let data else { self.onStatus?(AppLanguage.text("图片编码失败。")); return }
-                        NSPasteboard.general.clearContents()
-                        self.onStatus?(NSPasteboard.general.setData(data, forType: .png) ? AppLanguage.text("已复制收纳原图。") : AppLanguage.text("复制失败。"))
+                        guard let data else { self.onStatus?(AppLanguage.text("图片读取失败，原记录已保留。")); return }
+                        guard self.clipboard.changeCount == revision else { self.onStatus?(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
+                        self.clipboard.clearContents()
+                        let copied = self.clipboard.setData(data, forType: .png)
+                        self.onStatus?(copied ? AppLanguage.text("已复制收纳原图。") : AppLanguage.text("复制失败。"))
                     } else {
+                        guard let image else { self.onStatus?(AppLanguage.text("图片读取失败，原记录已保留。")); return }
                         self.onPin?(image, nil)
                     }
                 }
@@ -983,7 +988,12 @@ enum ShelfRope {
             }
             keyboardPointer = NSEvent.mouseLocation
             select(records[index].id)
-            hovered = self.selected; if let hovered { onAction?(.preview(hovered)) }; needsDisplay = true
+            if hovered != self.selected {
+                preview = nil
+                hovered = self.selected
+                if let hovered { onAction?(.preview(hovered)) }
+            }
+            needsDisplay = true
         }
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -1003,6 +1013,8 @@ enum ShelfRope {
             if !(moved && dragging?.id == item.id) {
                 if let image = thumbnails[item.id] {
                     withSwing(index) { drawFramedImage(image,in:rect,attachment:CGPoint(x:anchor.x,y:anchor.y+13),selected:selected == item.id) }
+                } else {
+                    pill(AppLanguage.text("图片无法读取"), in: rect.insetBy(dx: 4, dy: 30), size: 11)
                 }
                 drawClip(at:anchor,selected:selected == item.id)
             }

@@ -1,17 +1,4 @@
 import AppKit
-import ImageIO
-import UniformTypeIdentifiers
-
-// The native shelf is production code; only PNG encoding's dependency on the
-// full capture editor is substituted. All data lives in a temporary directory.
-enum CaptureEditor {
-    static func pngData(_ image: CGImage) -> Data? {
-        let data = NSMutableData()
-        guard let target = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString,1,nil) else { return nil }
-        CGImageDestinationAddImage(target,image,nil)
-        return CGImageDestinationFinalize(target) ? data as Data : nil
-    }
-}
 @MainActor final class ExternalDragProbe: ShelfView {
     var started: [NSDraggingItem] = []
     var downType: NSEvent.EventType?
@@ -65,6 +52,19 @@ enum CaptureEditor {
         _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("macos-x-shelf-test-"+UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
+        let recovery = CaptureShelfStore(directory: directory.appendingPathComponent("recovery"))
+        let changed = try recovery.add(image(32,32))
+        let replacement = Data("unexpected".utf8)
+        let changedURL = recovery.imageURL(changed.id)
+        try replacement.write(to: changedURL)
+        let folder = recovery.imageURL(UUID())
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        _ = try recovery.load()
+        _ = try recovery.add(image(32,32))
+        _ = try recovery.load()
+        let preserved = try Data(contentsOf: changedURL)
+        precondition(preserved == replacement && recovery.originalPNG(changed.id) == nil)
+        precondition(FileManager.default.fileExists(atPath: folder.path), "Never recursively delete a directory named like a PNG")
         let store = CaptureShelfStore(directory: directory)
         let initiallyLoaded = try store.load(); precondition(initiallyLoaded.isEmpty)
         let first = try store.add(image(title: "设计草稿")), second = try store.add(image(color: .systemOrange,title: "待办事项")), third = try store.add(image(220,400,color: .systemGreen,title: "参考图片"))
@@ -546,14 +546,16 @@ enum CaptureEditor {
             other.dispose(); precondition(other.railFrame.isEmpty)
         }
         // Exercise the real async delete/undo manager with real native windows,
-        // while substituting only copy's sink to keep the user's clipboard intact.
+        // using an isolated pasteboard to keep the user's clipboard intact.
         let actionDirectory=directory.appendingPathComponent("continuous-actions")
         let actionStore=CaptureShelfStore(directory:actionDirectory); _ = try actionStore.load()
         for _ in 0..<3 { _ = try actionStore.add(image(32,32)) }
         let retainedOldWindows = NSApp.windows
         defer { withExtendedLifetime(retainedOldWindows) {} }
         let oldWindows=Set(retainedOldWindows.map(ObjectIdentifier.init))
-        let actionHost=CaptureShelf(directory:actionDirectory,presenting:false)
+        let clipboard = NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        let actionHost=CaptureShelf(directory:actionDirectory,presenting:false,clipboard:clipboard)
         actionHost.start(); defer { actionHost.stop() }
         for _ in 0..<150 { if actionHost.canAdd { break }; try await Task.sleep(nanoseconds:10_000_000) }
         precondition(actionHost.canAdd && actionHost.showForKeyboard())
@@ -567,6 +569,24 @@ enum CaptureEditor {
         let actionView=actionPanel.shelfView, originalAction=actionPanel.shelfView.onAction
         let windowIdentity=ObjectIdentifier(actionPanel), initialIDs=actionView.records.map(\.id)
         let savedThumbnail=actionView.thumbnails[initialIDs[0]]!
+        originalAction?(.copy(initialIDs[0]))
+        clipboard.clearContents()
+        precondition(clipboard.setString("newer", forType: .string))
+        for _ in 0..<150 { if actionHost.canAdd { break }; try await Task.sleep(nanoseconds:10_000_000) }
+        precondition(actionHost.canAdd && clipboard.string(forType:.string) == "newer")
+        originalAction?(.copy(initialIDs[0]))
+        for _ in 0..<150 { if actionHost.canAdd { break }; try await Task.sleep(nanoseconds:10_000_000) }
+        let originalBytes = try Data(contentsOf: actionStore.imageURL(initialIDs[0]))
+        precondition(clipboard.data(forType:.png) == originalBytes)
+        var previews = 0
+        actionView.onAction = { if case .preview = $0 { previews += 1 } }
+        actionView.hovered = initialIDs[0]
+        actionView.preview = savedThumbnail
+        actionView.keyDown(with:event(.keyDown,.zero,view:actionView,key:123))
+        precondition(previews == 0 && actionView.preview === savedThumbnail)
+        actionView.keyDown(with:event(.keyDown,.zero,view:actionView,key:124))
+        precondition(previews == 1 && actionView.preview == nil, "Do not show the last image during a new preview")
+        actionView.selectFirst()
         var copiedSelection:UUID?
         actionView.onAction = { action in
             if case .copy(let id) = action { copiedSelection=id } else { originalAction?(action) }
@@ -619,6 +639,6 @@ enum CaptureEditor {
         host.start()
         for _ in 0..<100 { if host.canAdd { break }; try await Task.sleep(nanoseconds: 10_000_000) }
         precondition(host.canAdd); host.stop()
-        print("PASS shelf: native external file-drag handoff/threshold, exact original PNG receiver read, retained source/selection and portrait proportions; original PNG persistence/restart, ordering, delete/undo, bounds, failed save, native hover/whole-card/drag/keyboard, drag-only placement and resettable three-second idle dismissal, unified rope/preview transitions, first selection and in-place continuous Command-Backspace/undo focus, fixed-end rope tug, full-screen free placement, live neighbour movement, per-display position persistence and rollback, full-screen multimode wave, short attachments and pivot swing, bounded rebound/reduced motion, hidden trigger and stop/restart; no shown windows, clipboard writes or installed preferences")
+        print("PASS shelf: native external file-drag handoff/threshold, exact original PNG receiver read, retained source/selection and portrait proportions; original PNG persistence/restart, ordering, delete/undo, bounds, failed save, native hover/whole-card/drag/keyboard, drag-only placement and resettable three-second idle dismissal, unified rope/preview transitions, first selection and in-place continuous Command-Backspace/undo focus, fixed-end rope tug, full-screen free placement, live neighbour movement, per-display position persistence and rollback, full-screen multimode wave, short attachments and pivot swing, bounded rebound/reduced motion, hidden trigger and stop/restart; no shown windows, general clipboard writes or installed preferences")
     }
 }

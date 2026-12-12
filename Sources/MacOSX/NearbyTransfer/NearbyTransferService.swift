@@ -27,7 +27,13 @@ struct NearbyTransferRecord: Identifiable {
     private(set) var incomingInvitation = false
     private(set) var records: [NearbyTransferRecord] = []
     private(set) var status = ""
-    var autoCopy = false { didSet { onChange?() } }
+    private var incomingClipboardRevision: Int?
+    var autoCopy = false {
+        didSet {
+            if !autoCopy { incomingClipboardRevision = nil }
+            onChange?()
+        }
+    }
     var ready: Bool { running && cipher?.ready == true }
     var pairingCode: String? { cipher?.code }
     var confirmed: Bool { cipher?.localConfirmed == true }
@@ -316,7 +322,7 @@ struct NearbyTransferRecord: Identifiable {
     func cancel(_ id: UUID, failed: Bool = false, notify: Bool = true) {
         if notify { try? send(NearbyMessage("cancel", id: id)) }
         if incoming?.id == id {
-            dispose(incoming); incoming = nil; incomingBusy = false
+            dispose(incoming); incoming = nil; incomingBusy = false; incomingClipboardRevision = nil
             receiveTimeout?.cancel(); receiveTimeout = nil
             update(id) { $0.state = failed ? .failed : .cancelled }
         }
@@ -337,6 +343,8 @@ struct NearbyTransferRecord: Identifiable {
         case "offer":
             guard incoming == nil, !records.contains(where: { $0.id == id }) else { try send(NearbyMessage("cancel", id: id)); return }
             let url = receiveFolder.appendingPathComponent(".nearby-\(id.uuidString).partial")
+            // A local copy during a slow transfer takes priority over automatic delivery.
+            incomingClipboardRevision = autoCopy && message.kind == "image" ? clipboard.changeCount : nil
             incoming = NearbyFilePipe(id: id, url: url, size: message.size!, receiving: true); incomingBusy = false
             add(NearbyTransferRecord(id: id, name: message.name!, incoming: true, kind: message.kind!, size: message.size!))
             try send(NearbyMessage("accept", id: id)); armReceiveTimeout(id)
@@ -370,11 +378,16 @@ struct NearbyTransferRecord: Identifiable {
                 case .success(let url):
                     let group = self.cleanup; group.enter()
                     guard pipe.commit(completion: { group.leave() }) else { group.leave(); self.cancel(id, failed: true); return }
+                    let revision = self.incomingClipboardRevision
+                    self.incomingClipboardRevision = nil
                     self.incoming = nil; self.incomingBusy = false; self.receiveTimeout?.cancel(); self.receiveTimeout = nil
                     self.update(id) { $0.state = .received; $0.url = url; $0.completed = $0.size }
                     if record.kind == "image" { self.loadThumbnail(id, url: url) }
                     do { try self.send(NearbyMessage("done", id: id)) } catch { self.failConnection() }
-                    if self.autoCopy, record.kind == "image" { self.copy(id, automatic: true) }; self.onAttention?()
+                    if self.autoCopy, let revision, self.clipboard.changeCount == revision {
+                        self.copy(id, automatic: true)
+                    }
+                    self.onAttention?()
                 case .failure: self.cancel(id, failed: true)
                 }
             }

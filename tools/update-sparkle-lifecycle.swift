@@ -116,6 +116,10 @@ enum UpdatePanelProgress { case hidden, indeterminate, fraction(Double) }
 }
 @main struct LifecycleFixture {
     @MainActor static func main() {
+        var gate = ArchiveProgressGate()
+        let events = (0...10000).filter { gate.advance(Int64($0), total: 10000) }
+        precondition(events.count == 101 && events.last == 10000)
+        precondition(!gate.advance(10000, total: 10000) && !gate.advance(1, total: 10000))
         _ = MacOSXApplication.shared; NSApp.setActivationPolicy(.accessory)
         let identifier = Bundle.main.bundleIdentifier!
         UserDefaults.standard.removePersistentDomain(forName: identifier)
