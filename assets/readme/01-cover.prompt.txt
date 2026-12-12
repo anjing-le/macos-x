@@ -1,3 +1,5 @@
+Historical artwork brief. Current English and Chinese README pages are typeset with `swift tools/readme.swift` using the app illustrations.
+
 Tool: built-in image_gen
 Purpose: remove the retired shortcut-radar module while preserving the established artwork.
 Output: assets/readme/01-cover.png

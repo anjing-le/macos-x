@@ -2,13 +2,13 @@
 
 <p align="center">
   <a href="https://github.com/anjing-le/macos-x/releases/latest">
-    <img src="assets/readme/01-cover.png" alt="macos-x：让 Mac 上的常用操作，顺手一点。点击封面下载最新版。" width="100%" />
+    <img src="assets/readme/01-cover.png" alt="macos-x 让 Mac 上的常用操作，顺手一点。支持 macOS 14 及以上，点击前往发布页选择 Apple 芯片或 Intel 版 DMG。" width="100%" />
   </a>
 </p>
 
 <p align="center">
   <a href="assets/readme/02-features.png">
-    <img src="assets/readme/02-features.png" alt="六个模块的操作说明。截图录屏：F1 截图、⌘T 提取文字、F3 图片与富文本贴图、⇧F3 显隐、F4 晾衣杆、⌃⇧T 录屏。窗口切换：⌘Tab。提示词库：双击右 Option 选择并复制。窗口布局：拖到边缘或 ⌥⌘方向键。菜单栏收纳：⌘拖图标到苹果左侧，悬停展开。系统状态：在应用内查看 CPU、内存和网速。各模块按需添加、独立开关，图示为默认快捷键。点击查看完整大图。" width="100%" />
+    <img src="assets/readme/02-features.png" alt="八项内置功能可独立开关。截图录屏默认用 F1 截图、⌘T 提取文字、F3 贴图、⇧F3 显隐、F4 晾衣杆、⌃⇧T 框选录屏或停止。窗口切换按 ⌘Tab，松开 ⌘ 确认。提示词库双击右侧 Option，搜索后回车复制。窗口布局拖到屏幕边缘或按 ⌥⌘ 加方向键。电脑状态展示 CPU、内存、网速、硬盘空间和可读取的温度。菜单栏收纳按住 ⌘ 拖到本应用苹果左侧收纳，右侧常驻，悬停展开。附近互传单击本应用的苹果图标，选择同一网络的 Mac，对方同意后拖入文件或按 ⌘V 发送。文件操作在 Finder 选中一个支持的文件，双击左侧 Command 转换或压缩，在原目录生成副本。" width="100%" />
   </a>
 </p>
 

@@ -1,3 +1,5 @@
+Historical artwork brief. Current English and Chinese README pages are typeset with `swift tools/readme.swift` using the app illustrations.
+
 # English README artwork
 
 Generated with built-in imagegen. Original Chinese images are preserved for README.zh-CN.md.

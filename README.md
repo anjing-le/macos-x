@@ -2,13 +2,13 @@
 
 <p align="center">
   <a href="https://github.com/anjing-le/macos-x/releases/latest">
-    <img src="assets/readme/01-cover.en.png" alt="macos-x: Make Everyday Mac Tasks Easier. Click to download the latest release." width="100%" />
+    <img src="assets/readme/01-cover.en.png" alt="macos-x for macOS 14 or later. Open the latest release to choose the Apple silicon or Intel DMG." width="100%" />
   </a>
 </p>
 
 <p align="center">
   <a href="assets/readme/02-features.en.png">
-    <img src="assets/readme/02-features.en.png" alt="Six modules with default shortcuts. Capture and Record: F1 capture, Command-T extract text, F3 pin images or rich text, Shift-F3 show or hide pins, F4 screenshot shelf, Control-Shift-T record. Window Switcher: Command-Tab. Prompt Library: double-tap Right Option, select to copy. Window Layout: drag to edges or Option-Command arrow keys. Menu Bar Organizer: Command-drag left of the apple, hover to expand. System Status: view CPU, memory and network speed in the app. Add modules as needed and toggle independently. Example metrics are illustrative. Click for the full image." width="100%" />
+    <img src="assets/readme/02-features.en.png" alt="Eight built-in tools, each with its own switch. Capture and Record with F1 for screenshots, ⌘T for text extraction, F3 to pin, ⇧F3 to show or hide pins, F4 for the shelf and ⌃⇧T to select a recording area or stop. Switch windows with ⌘Tab. Double-tap Right Option to search prompts and press Return to copy. Drag windows to an edge or press ⌥⌘ and an arrow to tile. Computer Status shows CPU, memory, network, disk space and available temperatures. ⌘-drag menu icons left of the app’s apple to hide or right to keep visible. Hover to reveal. For Nearby Transfer, click the app’s apple and choose a Mac on the same network. After approval, drop a file or press ⌘V. For File Actions, select one supported file in Finder and double-tap Left Command to convert or compress a copy in the same folder." width="100%" />
   </a>
 </p>
 
