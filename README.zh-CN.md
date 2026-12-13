@@ -1,8 +1,8 @@
 [English](README.md) | **简体中文**
 
 <p align="center">
-  <a href="https://github.com/anjing-le/macos-x/releases/latest">
-    <img src="assets/readme/01-cover.png" alt="macos-x 让 Mac 上的常用操作，顺手一点。支持 macOS 14 及以上，点击前往发布页选择 Apple 芯片或 Intel 版 DMG。" width="100%" />
+  <a href="https://github.com/anjing-le/macos-x/releases/latest" title="按系统版本和芯片选择下载">
+    <img src="assets/readme/01-cover.png" alt="macos-x 让 Mac 上的常用操作，顺手一点。点击选择 macOS 14 及以上正式版、11–13 兼容预览版，或 Intel 10.15.7 兼容预览版。" width="100%" />
   </a>
 </p>
 

@@ -1,8 +1,8 @@
 **English** | [简体中文](README.zh-CN.md)
 
 <p align="center">
-  <a href="https://github.com/anjing-le/macos-x/releases/latest">
-    <img src="assets/readme/01-cover.en.png" alt="macos-x for macOS 14 or later. Open the latest release to choose the Apple silicon or Intel DMG." width="100%" />
+  <a href="https://github.com/anjing-le/macos-x/releases/latest" title="Download by macOS version and chip">
+    <img src="assets/readme/01-cover.en.png" alt="macos-x downloads. macOS 14+ stable, macOS 11–13 compatibility preview, Intel Catalina 10.15.7 preview. Choose your chip on the release page." width="100%" />
   </a>
 </p>
 
