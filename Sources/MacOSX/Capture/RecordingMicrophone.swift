@@ -3,6 +3,7 @@ import MacOSXCore
 
 /// AVCapture's public audio-only path also supports macOS 14. Device startup
 /// and teardown never block the UI or the recorder's sample queue.
+@available(macOS 13, *)
 final class RecordingMicrophone: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     private let control = DispatchQueue(label: "cc.anjing.macos-x.recording.microphone", qos: .userInitiated)
     private let session = AVCaptureSession()

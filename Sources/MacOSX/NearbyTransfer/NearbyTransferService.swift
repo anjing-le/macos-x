@@ -413,7 +413,7 @@ struct NearbyTransferRecord: Identifiable {
                           let w = properties[kCGImagePropertyPixelWidth] as? Int, let h = properties[kCGImagePropertyPixelHeight] as? Int,
                           w > 0, h > 0, w <= 32_000_000 / h,
                           let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-                          let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw NearbyFailure.invalid }
+                          let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { throw NearbyFailure.invalid }
                     CGImageDestinationAddImage(destination, image, nil)
                     guard CGImageDestinationFinalize(destination) else { throw NearbyFailure.invalid }
                 }

@@ -131,7 +131,7 @@ import MacOSXCore
         let line = NSBezierPath(); line.move(to: CGPoint(x: 20, y: 129)); line.line(to: CGPoint(x: bounds.width - 20, y: 129))
         line.move(to: CGPoint(x: 20, y: bounds.height - 81)); line.line(to: CGPoint(x: bounds.width - 20, y: bounds.height - 81))
         SketchPencil.stroke(line, color: SketchPalette.line.withAlphaComponent(0.35), width: 0.7)
-        let icon = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
+        let icon = NSImage.mxSymbol( "desktopcomputer", accessibilityDescription: nil)
         icon?.draw(in: CGRect(x: 20, y: 77, width: 20, height: 18))
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -286,7 +286,7 @@ import MacOSXCore
             let size = CGSize(width: CGFloat(thumbnail.width) * scale, height: CGFloat(thumbnail.height) * scale)
             NSImage(cgImage: thumbnail, size: size).draw(in: CGRect(x: (34 - size.width) / 2, y: (56 - size.height) / 2, width: size.width, height: size.height),
                 from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        } else { NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.draw(in: CGRect(x: 3, y: 12, width: 27, height: 30)) }
+        } else { NSImage.mxSymbol( symbol, accessibilityDescription: nil)?.draw(in: CGRect(x: 3, y: 12, width: 27, height: 30)) }
         let line = NSBezierPath(); line.move(to: CGPoint(x: 0, y: 55)); line.line(to: CGPoint(x: bounds.width, y: 55))
         SketchPencil.stroke(line, color: SketchPalette.line.withAlphaComponent(0.2), width: 0.6)
         if record.state == .sending {

@@ -12,6 +12,10 @@ installer_output="$(cd "$2" && pwd)"
 installer_arch="$(python3 "$installer_root/tools/verify-bundle-architecture.py" "$installer_app" --print)"
 installer_chip='Apple Silicon'
 [[ "$installer_arch" != x86_64 ]] || installer_chip=Intel
+if [[ "$(/usr/libexec/PlistBuddy -c 'Print MXCompatibilityEdition' "$installer_app/Contents/Info.plist" 2>/dev/null || true)" == true ]]; then
+    installer_chip="$installer_chip Compatibility"
+    installer_version="$installer_version-compat"
+fi
 installer_image="$installer_output/macos-x-$installer_version-$installer_arch.dmg"
 [[ ! -e "$installer_image" ]] || { echo 'DMG already exists; choose a fresh output directory.' >&2; exit 1; }
 installer_work="$(mktemp -d "${TMPDIR:-/tmp/}macos-x-installer.XXXXXX")"

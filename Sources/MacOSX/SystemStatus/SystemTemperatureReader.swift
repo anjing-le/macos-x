@@ -65,7 +65,7 @@ final class TemperatureSMC {
             for key in Self.monitoredKeys(brand: brand!) { remember(key) }
         }
         guard !candidates.isEmpty else { return unavailable() }
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
+        let service = IOServiceGetMatchingService(mach_port_t(0), IOServiceMatching("AppleSMC"))
         guard service != 0 else { return unavailable() }
         defer { IOObjectRelease(service) }
         var connection: io_connect_t = 0

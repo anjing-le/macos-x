@@ -393,7 +393,7 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
         guard !closed, !exporting else { return }
         cancelRecognition()
         exporting = true
-        let panel = NSSavePanel(); panel.allowedContentTypes = [.png]; panel.nameFieldStringValue = AppLanguage.text("贴图.png")
+        let panel = NSSavePanel(); if #available(macOS 11, *) { panel.allowedContentTypes = [.png] } else { panel.allowedFileTypes = ["png"] }; panel.nameFieldStringValue = AppLanguage.text("贴图.png")
         savePanel = panel
         panel.begin { [weak self] response in
             guard let self, !self.closed else { return }
@@ -488,7 +488,7 @@ private final class PinView: NSView {
         zoomDismissal?.cancel()
         needsDisplay = true
         zoomDismissal = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
             guard let self else { return }
             self.zoomLabel = nil; self.zoomDismissal = nil; self.needsDisplay = true
         }

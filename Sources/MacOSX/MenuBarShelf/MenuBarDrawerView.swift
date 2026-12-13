@@ -180,7 +180,7 @@ struct MenuDrawerItem {
         }
 
         if items.isEmpty {
-            let plus = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)
+            let plus = NSImage.mxSymbol( "tray.and.arrow.down", accessibilityDescription: nil)
             plus?.draw(in: CGRect(x: bounds.midX - 15, y: bounds.midY - 13, width: 30, height: 26), from: .zero, operation: .sourceOver, fraction: 0.5, respectFlipped: true, hints: nil)
         }
 

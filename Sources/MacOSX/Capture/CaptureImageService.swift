@@ -42,6 +42,7 @@ enum CaptureFailure: LocalizedError {
     /// Only ScreenCaptureKit's documented refusal is an authorization failure.
     /// A false CoreGraphics preflight is advisory, not a capture result.
     static func screenCaptureError(_ error: Error) -> Error {
+        guard #available(macOS 12.3, *) else { return error }
         let value = error as NSError
         return value.domain == SCStreamErrorDomain && value.code == SCStreamError.Code.userDeclined.rawValue
             ? CaptureFailure.permission : error
@@ -93,8 +94,10 @@ final class CaptureImageService {
     private var latest: Ticket?
     private let lock = NSLock()
     private let reuseDisplayMetadata: Bool
+    #if !MX_COMPAT
     private var displayCache: (screens: [CaptureScreen], displays: [SCDisplay])?
 
+    #endif
     init(reuseDisplayMetadata: Bool = true) { self.reuseDisplayMetadata = reuseDisplayMetadata }
 
     @discardableResult
@@ -112,7 +115,12 @@ final class CaptureImageService {
 
     func cancel() {
         lock.lock(); latest?.cancel(); latest = nil; lock.unlock()
-        queue.async { [self] in pending = nil; displayCache = nil }
+        queue.async { [self] in
+            pending = nil
+            #if !MX_COMPAT
+            displayCache = nil
+            #endif
+        }
     }
 
     private func beginNext() {
@@ -121,6 +129,48 @@ final class CaptureImageService {
         guard request.ticket.valid else { beginNext(); return }
         busy = true
         request.timing.record("request-start")
+        #if MX_COMPAT
+        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+            finish(request, .failure(CaptureFailure.permission)); return
+        }
+        let windows = Self.windowRegions(primaryTop: request.screens.first?.frame.maxY ?? 0, ownWindowIDs: request.ownWindowIDs)
+        if let target = request.window {
+            guard windows.contains(where: { $0.id == target.id && $0.frame == target.frame }),
+                  let screen = request.screens.first(where: { $0.frame.intersects(target.frame) }),
+                  let shape = CGWindowListCreateImage(.null, .optionIncludingWindow, target.id, [.boundsIgnoreFraming, .bestResolution]) else {
+                finish(request, .failure(CaptureFailure.unavailable)); return
+            }
+            let output: CGImage?
+            if let frozen = request.frozenFrames {
+                let region = target.frame.intersection(frozen.reduce(CGRect.null) { $0.union($1.screen.frame) })
+                output = Self.composite(frozen, selection: target.frame).flatMap {
+                    CaptureRaster.frozenWindow($0, region: region, window: target.frame, shape: shape)
+                }
+            } else { output = CaptureRaster.opaqueWhite(shape) }
+            guard let image = output else { finish(request, .failure(CaptureFailure.unavailable)); return }
+            let descriptor = CaptureScreen(id: screen.id, frame: target.frame, scale: CGFloat(image.width) / target.frame.width)
+            finish(request, .success([CaptureFrame(screen: descriptor, image: image)]))
+            return
+        }
+        let total = request.screens.reduce(CGFloat(0)) { $0 + $1.frame.width * $1.frame.height * $1.scale * $1.scale }
+        let factor = min(1, 32_000_000 / max(1, total))
+        var frames = [CaptureFrame]()
+        for screen in request.screens {
+            guard request.ticket.valid, let full = CGDisplayCreateImage(screen.id),
+                  let image = CaptureRaster.downsample(full, maximumPixels: Int(CGFloat(full.width * full.height) * factor)) else {
+                finish(request, .failure(CaptureFailure.unavailable)); return
+            }
+            frames.append(CaptureFrame(screen: screen, image: image, windows: windows.map(\.frame),
+                                       sampler: CapturePixelSampler(image: image, tiled: true), windowTargets: windows))
+        }
+        finish(request, frames.isEmpty ? .failure(CaptureFailure.unavailable) : .success(frames))
+        #else
+        beginModern(request)
+        #endif
+    }
+
+    #if !MX_COMPAT
+    private func beginModern(_ request: Request) {
         if request.window == nil, let cached = displayCache, cached.screens == request.screens {
             request.timing.record("display-metadata-reused")
             captureDisplays(request,displays: cached.displays)
@@ -290,6 +340,7 @@ final class CaptureImageService {
         }
     }
 
+    #endif
     /// One ordered metadata snapshot per user capture, never an idle scan or AX query.
     private static func windowRegions(primaryTop: CGFloat, ownWindowIDs: Set<CGWindowID>) -> [CaptureWindow] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
@@ -322,7 +373,9 @@ final class CaptureImageService {
 
     private func finish(_ request: Request, _ result: Result<[CaptureFrame], Error>) {
         busy = false
+        #if !MX_COMPAT
         if case .failure = result { displayCache = nil }
+        #endif
         let result = result.mapError(CaptureFailure.screenCaptureError)
         if request.ticket.valid {
             DispatchQueue.main.async {

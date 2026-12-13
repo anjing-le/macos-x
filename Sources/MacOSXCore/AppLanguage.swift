@@ -159,6 +159,7 @@ public enum AppLanguage {
         "垂直翻转": "Flip Vertically",
         "恢复尺寸": "Reset Size",
         "缩略图": "Thumbnails",
+        "录屏需要 macOS 13 或更高版本。": "Screen recording requires macOS 13 or later.",
         "录屏正在开始或结束，请稍后。": "Recording is starting or finishing. Please wait.",
         "麦克风未获授权。请在系统设置中允许麦克风，或关闭录屏的麦克风选项。": "Microphone access was denied. Allow it in System Settings or disable microphone recording.",
         "录屏区域无效，请在同一块屏幕内重新选择。": "Invalid recording area. Select an area within one display.",

@@ -119,7 +119,7 @@ import MenuBarVisibilityBridge
         }
     }
     private func refresh() {
-        boundary?.button?.image = NSImage(systemSymbolName: state == .collapsed ? "chevron.right" : "chevron.left", accessibilityDescription: AppLanguage.text("菜单栏收纳"))
+        boundary?.button?.image = NSImage.mxSymbol( state == .collapsed ? "chevron.right" : "chevron.left", accessibilityDescription: AppLanguage.text("菜单栏收纳"))
         boundary?.button?.image?.isTemplate = true
         boundary?.button?.toolTip = AppLanguage.text("点击收起／展开 · 按住 ⌘ 拖动图标分组")
         nativeDashboard?.update(active: active, busy: shelf?.busy ?? false,

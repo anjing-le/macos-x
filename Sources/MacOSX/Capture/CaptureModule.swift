@@ -12,7 +12,13 @@ final class CaptureModule: NSObject {
     private let pins = CapturePins()
     private let shelf = CaptureShelf()
     private var shelfAfterEditor = false
-    private let recorder = CaptureRecorder()
+    private var recorderStorage: AnyObject?
+    @available(macOS 13, *) private var recorder: CaptureRecorder {
+        if let current = recorderStorage as? CaptureRecorder { return current }
+        let current = CaptureRecorder()
+        recorderStorage = current
+        return current
+    }
     private let recordingPresentation = RecordingPresentation()
     private let work = DispatchQueue(label: "cc.anjing.macos-x.capture.actions", qos: .userInitiated)
     private let status = NSTextField(wrappingLabelWithString: AppLanguage.text("未启用"))
@@ -80,7 +86,7 @@ final class CaptureModule: NSObject {
         if recordingState == .choosing { recordingState = .idle }
         if recordingState != .idle { recordingState = .finishing }
         recordingPresentation.dismiss()
-        recorder.stop()
+        if #available(macOS 13, *) { recorder.stop() }
         setStatus(recordingState == .idle ? AppLanguage.text("已停用") : AppLanguage.text("正在保存录屏…"))
     }
 
@@ -89,7 +95,7 @@ final class CaptureModule: NSObject {
     func prepareToTerminate(completion: @escaping () -> Void) {
         terminating = true
         stop()
-        recorder.stop(completion: completion)
+        if #available(macOS 13, *) { recorder.stop(completion: completion) } else { completion() }
     }
 
     @discardableResult
@@ -324,6 +330,10 @@ final class CaptureModule: NSObject {
     }
 
     func toggleRecording() {
+        guard #available(macOS 13, *) else {
+            handle(CaptureFailure.message(AppLanguage.text("录屏需要 macOS 13 或更高版本。")))
+            return
+        }
         guard running, !terminating else { return }
         if recordingState == .recording || recordingState == .starting {
             recordingState = .finishing; recordingPresentation.saving(); setStatus(AppLanguage.text("正在保存录屏…"))
@@ -365,7 +375,7 @@ final class CaptureModule: NSObject {
         }
     }
 
-    private func startRecording(screen: CaptureScreen, region: CGRect, generation expected: UInt64, revision: UInt64) {
+    @available(macOS 13, *) private func startRecording(screen: CaptureScreen, region: CGRect, generation expected: UInt64, revision: UInt64) {
         // File-system work is deferred until explicit Start; never hold the UI
         // or create files while the user is only selecting a region.
         setStatus(AppLanguage.text("正在启动录屏…"))

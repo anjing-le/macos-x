@@ -9,12 +9,12 @@ if [[ $# -gt 0 ]]; then
     file_actions_target_args=(--target "$2")
 fi
 if [[ ${#file_actions_target_args[@]} == 0 ]]; then
-    MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --locked --release --manifest-path "$file_actions_root/vendor/file-actions/Cargo.toml"
+    MACOSX_DEPLOYMENT_TARGET="${MX_WORKER_MINIMUM:-14.0}" cargo build --locked --release --manifest-path "$file_actions_root/vendor/file-actions/Cargo.toml"
 else
-    MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --locked --release "${file_actions_target_args[@]}" --manifest-path "$file_actions_root/vendor/file-actions/Cargo.toml"
+    MACOSX_DEPLOYMENT_TARGET="${MX_WORKER_MINIMUM:-14.0}" cargo build --locked --release "${file_actions_target_args[@]}" --manifest-path "$file_actions_root/vendor/file-actions/Cargo.toml"
 fi
 python3 - "$file_actions_root" <<'PY'
-import json,pathlib,subprocess,sys
+import json,os,pathlib,subprocess,sys
 root=pathlib.Path(sys.argv[1]);manifest=root/'vendor/file-actions/Cargo.toml'
 meta=json.loads(subprocess.check_output(['cargo','metadata','--locked','--format-version','1','--manifest-path',str(manifest)],text=True))
 notices=[]
@@ -25,5 +25,5 @@ for package in sorted(meta['packages'],key=lambda p:p['name']):
     files=sorted(p for p in folder.iterdir() if p.is_file() and p.name.upper().startswith(('LICENSE','COPYING','NOTICE')))
     for p in files:notices.append(p.read_text(errors='replace'))
     if not files:raise SystemExit('License text missing: '+package['name'])
-(root/'vendor/file-actions/target/THIRD_PARTY_NOTICES.txt').write_text('\n\n'.join(notices))
+(pathlib.Path(os.environ.get('CARGO_TARGET_DIR',root/'vendor/file-actions/target'))/'THIRD_PARTY_NOTICES.txt').write_text('\n\n'.join(notices))
 PY

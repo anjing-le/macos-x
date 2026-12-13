@@ -375,6 +375,16 @@ import AppKit
         continuity.stop()
         // Tap tests run in-memory: they do not install a tap or post real events.
         let input = MenuBarDrawerInput(); input.enabled = true; input.entries = [entry(a, 400)]
+        // A main-queue fence distinguishes delivery from arbitrary machine speed.
+        func drainInput() throws {
+            var reached = false
+            DispatchQueue.main.async { reached = true }
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while !reached && Date() < deadline {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
+            }
+            try require(reached, "Main queue did not drain")
+        }
         var begin = 0, drag = 0, end = 0
         input.onBegin = { _, _ in begin += 1 }; input.onDrag = { _ in drag += 1 }; input.onEnd = { _ in end += 1 }
         func event(_ type: CGEventType, _ x: CGFloat, command: Bool = true) -> CGEvent {
@@ -389,7 +399,7 @@ import AppKit
         try require(input.consume(.leftMouseDown, event: event(.leftMouseDown, 410)), "Known Command-drag starts from bounded cache")
         try require(input.consume(.leftMouseDragged, event: event(.leftMouseDragged, 500)) && input.consume(.leftMouseUp, event: event(.leftMouseUp, 500)), "Consumed drag owns its matching mouse-up")
         try require(begin == 0 && drag == 0 && end == 0, "Window work must not execute inside the event-tap callback")
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        try drainInput()
         try require(begin == 1 && drag == 1 && end == 1 && !input.dragging, "Each real gesture completes exactly once")
         let marked = event(.leftMouseDown, 410); marked.setIntegerValueField(.eventSourceUserData, value: MenuBarDrawerInput.eventMark)
         try require(!input.consume(.leftMouseDown, event: marked), "Native reorder replay cannot recursively enter our tap")
@@ -397,7 +407,7 @@ import AppKit
         input.enabled = true; input.entries = [entry(a, 400)]
         _ = input.consume(.leftMouseDown, event: event(.leftMouseDown, 410))
         input.stop(); input.enabled = true
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        try drainInput()
         try require(begin == 1, "Stopping input discards queued UI work even after immediate re-enable")
         input.stop()
         var prepared = 0
@@ -407,20 +417,20 @@ import AppKit
         _ = input.consume(.flagsChanged, event: flags)
         try require(prepared == 0, "Preparation cannot execute within a flags callback")
         input.stop(); input.enabled = true
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        try drainInput()
         try require(prepared == 0, "Stopping discards pending metadata preparation even after re-enable")
         input.entries = [entry(a, 400)]
         _ = input.consume(.leftMouseDown, event: event(.leftMouseDown, 410))
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        try drainInput()
         let beforeBurst = drag
         for x in 420..<520 { _ = input.consume(.leftMouseDragged, event: event(.leftMouseDragged, CGFloat(x))) }
         try require(drag == beforeBurst, "A burst of mouse events cannot perform inline UI work")
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        try drainInput()
         try require(drag == beforeBurst + 1, "Queued drag work coalesces to the latest pointer position")
         _ = input.consume(.leftMouseUp, event: event(.leftMouseUp, 520))
         let beforeEnvironment = end
         input.cancelPendingGesture()
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
+        try drainInput()
         try require(end == beforeEnvironment && input.enabled && !input.dragging, "Environment changes discard queued drops without disabling native input")
         input.stop()
         var stillCurrent = true, replayed: [CGEventType] = [], replayFinished = false

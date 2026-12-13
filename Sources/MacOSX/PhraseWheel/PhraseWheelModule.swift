@@ -581,7 +581,7 @@ import MacOSXCore
             self.exportTask = nil; self.exporter.isEnabled = true
             do {
                 let data = try result.get()
-                let panel = NSSavePanel(); panel.allowedContentTypes = [.json]; panel.nameFieldStringValue = AppLanguage.text("提示词.json"); panel.prompt = AppLanguage.text("导出")
+                let panel = NSSavePanel(); if #available(macOS 11, *) { panel.allowedContentTypes = [.json] } else { panel.allowedFileTypes = ["json"] }; panel.nameFieldStringValue = AppLanguage.text("提示词.json"); panel.prompt = AppLanguage.text("导出")
                 self.exportPanel = panel
                 panel.beginSheetModal(for: window) { [weak self] response in
                     self?.exportPanel = nil
@@ -630,7 +630,7 @@ import MacOSXCore
         guard let window else { return }
         cancelPendingImport()
         let expected = importRevision, session = interactionRevision
-        let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]; panel.allowsMultipleSelection = false; panel.prompt = AppLanguage.text("选择")
+        let panel = NSOpenPanel(); if #available(macOS 11, *) { panel.allowedContentTypes = [.json] } else { panel.allowedFileTypes = ["json"] }; panel.allowsMultipleSelection = false; panel.prompt = AppLanguage.text("选择")
         importPanel = panel
         panel.beginSheetModal(for:window) { [weak self] response in
             guard let self, self.importRevision == expected, self.interactionRevision == session,

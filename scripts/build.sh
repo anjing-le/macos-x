@@ -3,6 +3,8 @@ set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 configuration=release
+compat=false
+unset MX_COMPATIBILITY_ARCH
 output_dir="$root_dir/dist"
 version=0.0.175
 build_number=177
@@ -15,7 +17,7 @@ feed_url="${MACOSX_FEED_URL:-}"
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/build.sh [--disable-updates] [--configuration debug|release]
+Usage: scripts/build.sh [--compat] [--disable-updates] [--configuration debug|release]
        [--version 0.0.175] [--build-number 177] [--output-dir path]
        [--sign-identity pinned-certificate-SHA1 | "Apple Development: ..." | "Developer ID Application: ..."]
        [--sign-keychain path] [--arch arm64|x86_64]
@@ -30,6 +32,7 @@ USAGE
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --compat) compat=true; shift ;;
         --disable-updates) updates_enabled=false; shift ;;
         --configuration|--version|--build-number|--output-dir|--sign-identity|--sign-keychain|--arch)
             [[ $# -ge 2 && -n "$2" ]] || { echo "Missing value for $1" >&2; exit 1; }
@@ -55,7 +58,28 @@ case "$target_arch" in
     *) echo 'Supported architectures: arm64 (Apple Silicon), x86_64 (Intel)' >&2; exit 1 ;;
 esac
 [[ -n "$feed_url" ]] || feed_url="https://github.com/anjing-le/macos-x/releases/latest/download/$default_feed"
-swift_args=(--disable-keychain -c "$configuration" --triple "$target_arch-apple-macosx14.0")
+minimum=14.0
+worker_target="$root_dir/vendor/file-actions/target"
+if [[ "$compat" == true ]]; then
+    updates_enabled=false
+    minimum=11.0
+    [[ "$target_arch" != x86_64 ]] || minimum=10.15.7
+    export MX_COMPATIBILITY_ARCH="$target_arch"
+    worker_target="${MX_COMPAT_BUILD_DIR:-$root_dir/.build/compat}/rust"
+    export CARGO_TARGET_DIR="$worker_target"
+    [[ "$output_dir" != "$root_dir/dist" ]] || output_dir="$root_dir/dist/compat/$target_arch"
+fi
+swift_args=(--disable-keychain -c "$configuration" --triple "$target_arch-apple-macosx$minimum")
+if [[ "$compat" == true ]]; then
+    # Isolate the legacy manifest and resolver from the pinned modern package.
+    package="${MX_COMPAT_BUILD_DIR:-$root_dir/.build/compat}/$target_arch-package"
+    mkdir -p "$package"
+    cp "$root_dir/Package.swift" "$package/Package.swift"
+    for tree in Sources Tests; do
+        [[ -L "$package/$tree" ]] || ln -s "$root_dir/$tree" "$package/$tree"
+    done
+    swift_args+=(--package-path "$package" -j 4)
+fi
 
 if [[ "$updates_enabled" == true && ( -z "$sign_identity" || "$sign_identity" == - ) ]]; then
     echo "OTA requires an explicit pinned certificate SHA1 or Apple certificate identity; ad hoc signing is not allowed." >&2
@@ -135,7 +159,7 @@ cd "$root_dir"
 swift build "${swift_args[@]}" --product MacOSX
 bin_dir="$(swift build "${swift_args[@]}" --show-bin-path)"
 sparkle="$root_dir/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
-[[ -x "$bin_dir/MacOSX" && -d "$sparkle" ]] || { echo "Executable or Sparkle framework missing" >&2; exit 1; }
+[[ -x "$bin_dir/MacOSX" && ( "$compat" == true || -d "$sparkle" ) ]] || { echo "Executable or Sparkle framework missing" >&2; exit 1; }
 
 mkdir -p "$output_dir"
 output_dir="$(cd "$output_dir" && pwd)"
@@ -151,13 +175,13 @@ elif app.exists():
     shutil.rmtree(app)
 PY
 swift build "${swift_args[@]}" --product FileActionsWorker
-"$root_dir/scripts/build-file-document-worker.sh" --target "$rust_target"
+MX_WORKER_MINIMUM="$minimum" "$root_dir/scripts/build-file-document-worker.sh" --target "$rust_target"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources" "$app/Contents/Helpers"
 cp "$bin_dir/FileActionsWorker" "$app/Contents/Helpers/FileActionsWorker"
-cp "$root_dir/vendor/file-actions/target/$rust_target/release/file-document-worker" "$app/Contents/Helpers/FileDocumentWorker"
-cp "$root_dir/vendor/file-actions/target/THIRD_PARTY_NOTICES.txt" "$app/Contents/Resources/FileActions-THIRD-PARTY-NOTICES.txt"
+cp "$worker_target/$rust_target/release/file-document-worker" "$app/Contents/Helpers/FileDocumentWorker"
+cp "$worker_target/THIRD_PARTY_NOTICES.txt" "$app/Contents/Resources/FileActions-THIRD-PARTY-NOTICES.txt"
 cp "$bin_dir/MacOSX" "$app/Contents/MacOS/MacOSX"
-cp "$root_dir/Resources/Sparkle-LICENSE.txt" "$app/Contents/Resources/Sparkle-LICENSE.txt"
+[[ "$compat" == true ]] || cp "$root_dir/Resources/Sparkle-LICENSE.txt" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 cp "$root_dir/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 for asset in HiddenBar-LICENSE.txt SketchFont.ttf SketchFont-OFL.txt SketchPaper.png CardArtwork.png CardSystemStatus.png CardWindowLayout.png CardNearbyTransferV2.png CardFileActionsV3.png GuideCapture.png GuideSwitcher.png GuidePrompts.png SettingsCaptureBoard.png SettingsSwitcherBoard.png SettingsPromptsBoard.png SettingsLayoutBoard.png SettingsMenuBarBoard.png SettingsFileActionsBoard.png; do
     cp "$root_dir/Resources/$asset" "$app/Contents/Resources/$asset"
@@ -167,11 +191,16 @@ for language in en zh-Hans; do
     /usr/bin/ditto "$root_dir/Resources/$language.lproj" "$app/Contents/Resources/$language.lproj"
 done
 # ditto preserves framework symlinks and executable permissions.
-/usr/bin/ditto "$sparkle" "$app/Contents/Frameworks/Sparkle.framework"
+if [[ "$compat" == true ]]; then
+    # Swift concurrency was shipped in the OS starting with Monterey.
+    bash "$root_dir/scripts/installer/embed-compat-runtime.sh" "$app" "$target_arch"
+else
+    /usr/bin/ditto "$sparkle" "$app/Contents/Frameworks/Sparkle.framework"
+fi
 
-python3 - "$app/Contents/Info.plist" "$root_dir/Resources/update-public-key.txt" "$feed_url" "$version" "$build_number" "$updates_enabled" "$target_arch" <<'PY'
+python3 - "$app/Contents/Info.plist" "$root_dir/Resources/update-public-key.txt" "$feed_url" "$version" "$build_number" "$updates_enabled" "$target_arch" "$minimum" <<'PY'
 import pathlib, plistlib, sys
-destination, key_path, feed, version, build, enabled, architecture = sys.argv[1:]
+destination, key_path, feed, version, build, enabled, architecture, minimum = sys.argv[1:]
 info = {
     'CFBundleName': 'macos-x',
     'CFBundleDisplayName': 'macos-x',
@@ -181,7 +210,8 @@ info = {
     'CFBundleIconFile': 'AppIcon.icns',
     'CFBundleShortVersionString': version,
     'CFBundleVersion': build,
-    'LSMinimumSystemVersion': '14.0',
+    'LSMinimumSystemVersion': minimum,
+    'MXCompatibilityEdition': minimum != '14.0',
     'LSUIElement': True,
     'NSHighResolutionCapable': True,
     'CFBundleDevelopmentRegion': 'en',
@@ -229,11 +259,15 @@ for helper in "$app/Contents/Helpers/"*; do
     /usr/bin/codesign "${sign_options[@]}" "$helper"
 done
 framework="$app/Contents/Frameworks/Sparkle.framework"
+if [[ "$compat" == true ]]; then
+    /usr/bin/codesign "${sign_options[@]}" "$app/Contents/Frameworks/libswift_Concurrency.dylib"
+else
 for component in "$framework"/Versions/Current/XPCServices/*.xpc \
                  "$framework/Versions/Current/Updater.app" \
                  "$framework/Versions/Current/Autoupdate" "$framework"; do
     /usr/bin/codesign "${sign_options[@]}" "$component"
 done
+fi
 /usr/bin/codesign "${app_sign_options[@]}" "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
 if [[ "$local_signing" == true ]]; then
@@ -257,7 +291,7 @@ fi
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 
 # The executable must load its embedded framework through an app-relative rpath.
-/usr/bin/otool -L "$app/Contents/MacOS/MacOSX" | /usr/bin/grep -q '@rpath/Sparkle.framework/'
+[[ "$compat" == true ]] || /usr/bin/otool -L "$app/Contents/MacOS/MacOSX" | /usr/bin/grep -q '@rpath/Sparkle.framework/'
 /usr/bin/otool -l "$app/Contents/MacOS/MacOSX" | /usr/bin/grep -q '@executable_path/../Frameworks'
 echo "Built: $app (version $version, build $build_number, OTA=$updates_enabled)"
 if [[ "$sign_identity" == - ]]; then

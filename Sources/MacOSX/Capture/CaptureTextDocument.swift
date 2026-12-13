@@ -133,7 +133,7 @@ struct CaptureTextDocument {
 
     private static func inline(_ text: String, size: CGFloat, bold: Bool, monospaced: Bool) -> NSMutableAttributedString {
         let output = NSMutableAttributedString(string:"")
-        guard !monospaced, let rich = try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else {
+        guard #available(macOS 12, *), !monospaced, let rich = try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) else {
             return NSMutableAttributedString(string:text,attributes:[.font:monospaced ? NSFont.monospacedSystemFont(ofSize:size,weight:.regular) : NSFont.systemFont(ofSize:size,weight:bold ? .semibold : .regular),.foregroundColor:NSColor(white:0.16,alpha:1)])
         }
         for run in rich.runs {

@@ -363,7 +363,8 @@ enum ShelfRope {
         self.presenting = presenting
         screenFrame = screen.frame
         detailCenterX = screen.frame.midX
-        top = min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
+        if #available(macOS 12, *) { top = min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top) }
+        else { top = screen.visibleFrame.maxY }
         availableHeight = max(ShelfRope.detailHeight, top-screen.visibleFrame.minY-16)
         railWidth = screen.frame.width
         shelfView = ShelfView(records: records, thumbnails: thumbnails)

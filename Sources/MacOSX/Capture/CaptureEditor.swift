@@ -773,7 +773,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
     @objc private func saveImage() {
         guard beginExport() else { return }
-        let panel = NSSavePanel(); panel.allowedContentTypes = [.png]; panel.nameFieldStringValue = AppLanguage.text("截图.png")
+        let panel = NSSavePanel(); if #available(macOS 11, *) { panel.allowedContentTypes = [.png] } else { panel.allowedFileTypes = ["png"] }; panel.nameFieldStringValue = AppLanguage.text("截图.png")
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, !self.closed else { return }
             guard response == .OK, let url = panel.url else { self.exporting = false; self.updateSelectionInput(); self.showStatus(AppLanguage.text("已取消。")); return }
@@ -799,7 +799,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
     }
     nonisolated static func pngData(_ image: CGImage) -> Data? {
         let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }

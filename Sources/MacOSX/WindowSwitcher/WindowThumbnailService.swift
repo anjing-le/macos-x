@@ -65,6 +65,31 @@ final class WindowThumbnailService {
         guard !needed.isEmpty else { finish(); return }
         // Called only after the owner checks access during an explicit held
         // switch/preview. Metadata and pixels never run on the event/UI thread.
+        #if MX_COMPAT
+        guard CGPreflightScreenCaptureAccess() else { fail(CaptureFailure.permission, job); return }
+        for id in needed where job.ticket.valid {
+            autoreleasepool {
+                guard let row = (CGWindowListCopyWindowInfo(.optionIncludingWindow, id.window) as? [[String: Any]])?.first,
+                      (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == id.process,
+                      let raw = CGWindowListCreateImage(.null, .optionIncludingWindow, id.window, [.boundsIgnoreFraming, .nominalResolution]) else { return }
+                let ratio = min(1, 480 / CGFloat(raw.width), 300 / CGFloat(raw.height))
+                let w = max(1, Int(CGFloat(raw.width) * ratio)), h = max(1, Int(CGFloat(raw.height) * ratio))
+                guard let context = CaptureRaster.context(width: w, height: h) else { return }
+                context.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
+                guard let image = context.makeImage() else { return }
+                clock &+= 1
+                cache[id] = Entry(image: image, created: ProcessInfo.processInfo.systemUptime, used: clock)
+                trim(); deliver(image, id, job)
+            }
+        }
+        finish()
+        #else
+        modernThumbnails(needed, job)
+        #endif
+    }
+
+    #if !MX_COMPAT
+    private func modernThumbnails(_ needed: [WindowThumbnailID], _ job: Job) {
         SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { [self] content, error in
             queue.async { [self] in
                 guard job.ticket.valid else { finish(); return }
@@ -112,6 +137,7 @@ final class WindowThumbnailService {
             }
         }
     }
+    #endif
     private func trim() {
         func bytes() -> Int { cache.values.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height } }
         while cache.count > 16 || bytes() > 8_000_000 {

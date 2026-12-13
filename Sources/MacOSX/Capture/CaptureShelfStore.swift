@@ -61,7 +61,7 @@ final class CaptureShelfStore: @unchecked Sendable {
         guard items.count < Self.limit else { throw Failure.message(AppLanguage.text("晾衣杆已满（40 张），请先整理。")) }
         guard image.width <= 32_768, image.height <= 32_768, Int64(image.width) * Int64(image.height) <= 16_000_000 else { throw Failure.message(AppLanguage.text("图片超过 1600 万像素，请缩小范围后收纳。")) }
         let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw Failure.message(AppLanguage.text("图片编码失败。")) }
+        guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { throw Failure.message(AppLanguage.text("图片编码失败。")) }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination), data.length <= 32_000_000,
               items.reduce(removed?.0.bytes ?? 0, { $0 + $1.bytes }) + data.length <= Self.byteLimit else { throw Failure.message(AppLanguage.text("收纳空间已满（128 MB），请先整理。")) }
@@ -79,7 +79,7 @@ final class CaptureShelfStore: @unchecked Sendable {
 
     private func validatedSource(_ source: CGImageSource?, for item: Item) -> CGImageSource? {
         guard let source,
-              CGImageSourceGetType(source) as String? == UTType.png.identifier,
+              CGImageSourceGetType(source) as String? == "public.png",
               CGImageSourceGetCount(source) == 1, CGImageSourceGetStatus(source) == .statusComplete,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               (properties[kCGImagePropertyPixelWidth] as? Int) == item.width,

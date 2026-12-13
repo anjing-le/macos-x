@@ -207,3 +207,21 @@ final class SketchTableRow: NSTableRowView {
 enum SketchPaper {
     static let image: NSImage? = Bundle.main.url(forResource: "SketchPaper", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
 }
+
+extension NSImage {
+    static func mxSymbol(_ name: String, accessibilityDescription: String?) -> NSImage? {
+        if #available(macOS 11, *) {
+            return NSImage(systemSymbolName: name, accessibilityDescription: accessibilityDescription)
+        }
+        let glyph = ["apple.logo": "", "chevron.right": "›", "chevron.left": "‹",
+                     "tray.and.arrow.down": "↓", "desktopcomputer": "▣", "photo": "▧"][name] ?? "▤"
+        let image = NSImage(size: NSSize(width: 20, height: 22), flipped: false) { bounds in
+            let label = NSAttributedString(string: glyph, attributes: [.font: NSFont.systemFont(ofSize: 18)])
+            label.draw(at: NSPoint(x: bounds.midX - label.size().width / 2, y: bounds.midY - label.size().height / 2))
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = accessibilityDescription
+        return image
+    }
+}

@@ -39,7 +39,7 @@ import ApplicationServices
         guard let window = windows.first(where: { CGWindowID($0.windowNumber) == id }) else { return false }
         if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
-        NSApp.activate()
+        if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         window.makeKeyAndOrderFront(nil)
         return true
     }

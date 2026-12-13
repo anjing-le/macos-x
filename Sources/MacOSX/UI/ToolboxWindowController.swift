@@ -237,7 +237,7 @@ final class ToolboxWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 360, height: 320)
         window.contentView = content
-        window.toolbarStyle = .unifiedCompact
+        if #available(macOS 11, *) { window.toolbarStyle = .unifiedCompact }
         window.center()
         super.init(window: window)
         content.header.onBack = { [weak self] in self?.goBack() }

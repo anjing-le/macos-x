@@ -102,3 +102,8 @@ jobs:
         run: python3 tools/localization/check-bundle.py dist/MacOSX.app
       - name: Check DMG layout, repeatable mounts and copied application identity
         run: zsh tools/run-dmg-regression.sh dist/MacOSX.app
+      - name: Build and verify the separate compatibility preview
+        run: |
+          scripts/build.sh --compat --arch "${{ matrix.architecture }}" --output-dir dist/compat
+          python3 tools/verify-compatibility.py dist/compat/MacOSX.app "${{ matrix.architecture }}"
+          zsh tools/run-dmg-regression.sh dist/compat/MacOSX.app

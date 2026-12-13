@@ -6,9 +6,12 @@ enum CaptureTextRecognition {
     static func request() -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.automaticallyDetectsLanguage = true
+        if #available(macOS 13, *) { request.automaticallyDetectsLanguage = true }
         request.usesLanguageCorrection = true
-        if let supported = try? request.supportedRecognitionLanguages() {
+        let languages: [String]?
+        if #available(macOS 12, *) { languages = try? request.supportedRecognitionLanguages() }
+        else { languages = try? VNRecognizeTextRequest.supportedRecognitionLanguages(for: .accurate, revision: request.revision) }
+        if let supported = languages {
             request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"].filter(supported.contains)
         }
         return request

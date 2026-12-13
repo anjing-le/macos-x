@@ -114,6 +114,7 @@ import os
     }
     func menuDidClose(_ menu: NSMenu) { updateIntent.endTracking(); refreshUpdateCommand(); menuIsOpen = false; retainCancelRow = false; refreshFileFeedback() }
     static func icon() -> NSImage? {
+        guard #available(macOS 11, *) else { return NSImage.mxSymbol("apple.logo", accessibilityDescription: "macos-x") }
         let symbol = NSImage(systemSymbolName: "apple.logo", accessibilityDescription: "macos-x")
         let image = symbol?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 20, weight: .medium))
         image?.size = NSSize(width: 20, height: 22); image?.isTemplate = true

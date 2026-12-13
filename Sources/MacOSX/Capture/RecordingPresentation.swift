@@ -149,6 +149,7 @@ import MacOSXCore
         refreshVisibility()
         guard readDuration, active else { return }
         metadataTask = Task { [weak self] in
+            guard #available(macOS 12, *) else { return }
             let duration = try? await AVURLAsset(url: url).load(.duration)
             guard !Task.isCancelled, let self, self.latest == url, let duration,
                   CMTimeGetSeconds(duration).isFinite else { return }

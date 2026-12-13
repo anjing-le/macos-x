@@ -22,7 +22,7 @@ enum SketchIcons {
         }
     }
     static func image(_ symbol: String, size: CGFloat = 24) -> NSImage? {
-        guard let kind = kind(for: symbol) else { return NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+        guard let kind = kind(for: symbol) else { return NSImage.mxSymbol( symbol, accessibilityDescription: nil) }
         return image(kind, size: size)
     }
     static func image(_ kind: Kind, size: CGFloat = 24) -> NSImage {
@@ -108,7 +108,7 @@ enum SketchIcons {
             let rail = SketchPencil.outline(in: NSRect(x: 3, y: 45, width: 58, height: 13), radius: 4)
             SketchPalette.fill(rail, color: SketchPalette.paper)
             SketchPencil.stroke(rail, color: SketchPalette.line, width: 1.2)
-            NSImage(systemSymbolName: "apple.logo", accessibilityDescription: nil)?.draw(in: NSRect(x: 43, y: 47, width: 8, height: 10))
+            NSImage.mxSymbol( "apple.logo", accessibilityDescription: nil)?.draw(in: NSRect(x: 43, y: 47, width: 8, height: 10))
             let drawer = SketchPencil.outline(in: NSRect(x: 10, y: 10, width: 47, height: 29), radius: 5)
             SketchPalette.fill(drawer, color: SketchPalette.paper)
             SketchPencil.stroke(drawer, color: SketchPalette.ink, width: 1.6)

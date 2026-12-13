@@ -6,6 +6,7 @@ import AppKit
 /// macOS 14 recording with optional system/microphone audio. Sample processing and
 /// writer state live on one queue; queueDepth=3, one retained final frame, and
 /// dropping frames under encoder pressure bound the working set.
+@available(macOS 13, *)
 final class CaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private enum State { case idle, starting, recording, finishing }
     private let queue = DispatchQueue(label: "cc.anjing.macos-x.capture.recording", qos: .userInitiated)
