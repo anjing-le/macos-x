@@ -16,7 +16,7 @@ import MacOSXCore
     private var history:[Saved]=[]
     private let status=NSTextField(wrappingLabelWithString:"")
     private lazy var settings=makeSettings()
-    var settingsView:NSView { settings }
+    var settingsView:NSView { refreshPermission(); return settings }
     private enum Target { case local(NSWindow,CGRect),external(ExternalLayoutWindow)
         var frame:CGRect { switch self { case let .local(_,frame):return frame;case let .external(value):return WindowLayoutGeometry.axFrame(value.frame,primaryTop:CGDisplayBounds(CGMainDisplayID()).height) } }
     }
@@ -29,21 +29,39 @@ import MacOSXCore
     }
     init() {}
     func start() {
-        guard !enabled else { return }; enabled=true
-        guard AXIsProcessTrusted() else { updateStatus(AppLanguage.text("需要辅助功能权限")); return }
+        enabled=true
+        refreshPermission()
+    }
+    func refreshPermission() {
+        guard enabled else { return }
+        guard AXIsProcessTrusted() else {
+            if localMonitor != nil || globalMonitor != nil {
+                cancelDrag()
+                removeMonitors()
+            }
+            updateStatus(AppLanguage.text("需要辅助功能权限"))
+            return
+        }
+        guard Self.needsMonitors(local: localMonitor, global: globalMonitor) else { return }
+        removeMonitors()
         let mask:NSEvent.EventTypeMask=[.leftMouseDown,.leftMouseDragged,.leftMouseUp,.keyDown]
         localMonitor=NSEvent.addLocalMonitorForEvents(matching:mask) { [weak self] event in self?.receive(event); return event }
         globalMonitor=NSEvent.addGlobalMonitorForEvents(matching:mask) { [weak self] event in MainActor.assumeIsolated { self?.receive(event) } }
         workspaceObserver=NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main) { [weak self] _ in MainActor.assumeIsolated { if NSEvent.pressedMouseButtons & 1 == 0 { self?.cancelDrag() } } }
-        updateStatus("")
+        updateStatus(globalMonitor == nil || localMonitor == nil ? AppLanguage.text("请先允许辅助功能权限") : "")
     }
     func stop() {
         enabled=false; cancelDrag(); history.removeAll()
+        removeMonitors()
+    }
+    static func needsMonitors(local: Any?, global: Any?) -> Bool {
+        local == nil || global == nil
+    }
+    private func removeMonitors() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }; localMonitor=nil
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }; globalMonitor=nil
         if let workspaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(workspaceObserver) }; workspaceObserver=nil
     }
-    func refreshPermission() { if enabled && localMonitor == nil && AXIsProcessTrusted() { enabled=false; start() } }
     func cancelDrag() {
         generation &+= 1; worker.invalidate(); target=nil; verifying=false; verified=false; attempts=0; pendingAction=nil
         preview?.orderOut(nil); preview?.close(); preview=nil
@@ -91,7 +109,8 @@ import MacOSXCore
     private func updateDrag(_ point:CGPoint) {
         guard let target,hypot(point.x-anchor.x,point.y-anchor.y)>10 else { return }
         guard let screen=NSScreen.screens.first(where: { $0.frame.contains(point) }),let action=WindowLayoutGeometry.snap(at:point,on:screen.frame) else {
-            pendingAction=nil; preview?.orderOut(nil); return
+            // A failed attempt at one edge must not exhaust the next edge.
+            attempts=0; pendingAction=nil; preview?.orderOut(nil); return
         }
         if !verified {
             guard !verifying,attempts<4 else { return }; attempts += 1

@@ -143,10 +143,12 @@ import MacOSXCore
     private let body = PromptEditingTextView(), table = NSTableView(), search = SketchSearchField()
     private let scroll = SketchScrollView(), listScroll = SketchScrollView()
     private let status = NSTextField(wrappingLabelWithString: "")
-    private let artwork = IllustratedSettingChoice.artwork("SettingsPromptsBoard")
+    private let artwork: NSImage?
     private var compact: Bool { bounds.width < 740 }
     override var intrinsicContentSize: NSSize { NSSize(width: 760, height: compact ? 798 : 440) }
-    init(collection: PromptCollection, presentation: PromptPresentation) {
+    init(collection: PromptCollection, presentation: PromptPresentation,
+         nativeControls: Bool = SettingsPresentation.usesNativeControls) {
+        artwork = nativeControls ? nil : IllustratedSettingChoice.artwork("SettingsPromptsBoard")
         self.presentation = presentation
         self.collection = collection; encodedSize = (try? JSONEncoder().encode(collection).count) ?? 0
         super.init(frame: NSRect(x:0,y:0,width:760,height:508))
@@ -164,8 +166,8 @@ import MacOSXCore
         displayStyle.addItems(withTitles: [AppLanguage.text("轮盘"), AppLanguage.text("清单")])
         displayStyle.selectItem(at: presentation.style == .ring ? 0 : 1)
         displayStyle.setAccessibilityLabel(AppLanguage.text("提示词展示样式"))
-        displayStyle.isHidden = true
-        for (index,title) in [AppLanguage.text("轮盘"), AppLanguage.text("清单")].enumerated() {
+        displayStyle.isHidden = !nativeControls
+        for (index,title) in [AppLanguage.text("轮盘"), AppLanguage.text("清单")].enumerated() where !nativeControls {
             let button = IllustratedSettingChoice(title:title,asset:"",
                 slice:CGRect(x:CGFloat(index)/3,y:0,width:1/3,height:1),target:self,action:#selector(chooseStyle(_:)))
             button.promptList=index == 1; button.tag=index; button.state=index == displayStyle.indexOfSelectedItem ? .on : .off

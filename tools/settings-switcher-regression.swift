@@ -55,6 +55,22 @@ import MacOSXCore
         let newDashboard = NewDashboard(frame: .zero)
         let hostWindow = NSWindow(contentRect: pageHost.frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         hostWindow.isReleasedWhenClosed = false; hostWindow.contentView = pageHost
+        // Exercise the Catalina stack directly even on a modern CI runner.
+        for (tool, count) in [(Tool.capture, 4), (.windowSwitcher, 0), (.kaomoji, 1), (.windowLayout, 4)] {
+            let body = NSStackView(views: [NSTextField(labelWithString: tool.title)])
+            let nativeHeader = NSTextField(labelWithString: tool.title)
+            for _ in 0..<3 {
+                pageHost.showNativeSettings(tool, header: nativeHeader, settings: body) { action in
+                    ShortcutPicker(title: action.title, binding: action.defaultBinding, allowsDoubleTap: action == .wheel,
+                                   recordingChanged: { _ in }, accepts: { _ in nil }, didChange: { _ in })
+                }
+                pageHost.layoutSubtreeIfNeeded()
+                let items = descendants(pageHost)
+                try require(items.contains(where: { $0 === body }) && body.frame.width > 0, "native source controls attached")
+                try require(items.compactMap { $0 as? ShortcutPicker }.count == count, "no shortcut loss or duplication")
+                try require(!items.contains { $0 is SettingsBoardView || $0 is IllustratedSettingChoice }, "native settings avoid overlays")
+            }
+        }
         pageHost.showDetail([newDashboard])
         for width: CGFloat in [960, 740, 360, 960] {
             hostWindow.setContentSize(CGSize(width: width, height: 640))

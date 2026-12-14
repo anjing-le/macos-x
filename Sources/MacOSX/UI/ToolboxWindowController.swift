@@ -153,6 +153,27 @@ private final class ToolboxContent: NSView {
         window?.recalculateKeyViewLoop()
     }
 
+    // Keep the original source controls visible on Catalina. Avoid building
+    // radio overlays or measuring nested illustrated boards on this path.
+    func showNativeSettings(_ tool: Tool, header: NSView, settings: NSView,
+                            picker: (ShortcutAction) -> NSView) {
+        var rows = [header]
+        switch tool {
+        case .capture:
+            rows += [ShortcutAction.capture, .pin, .togglePins, .shelf].map(picker)
+            rows.append(NSTextField(labelWithString: AppLanguage.text("录屏需要 macOS 13 或更高版本。")))
+        case .windowSwitcher:
+            rows.append(NSTextField(labelWithString: "⌘ Tab"))
+        case .kaomoji:
+            rows.append(picker(.wheel))
+        case .windowLayout:
+            rows += [ShortcutAction.layoutLeft, .layoutRight, .layoutUp, .layoutDown].map(picker)
+        default: break
+        }
+        rows.append(settings)
+        showDetail(rows)
+    }
+
     func showDetail(_ views: [NSView]) {
         grid.setCards([])
         clearDetail()
@@ -306,6 +327,12 @@ final class ToolboxWindowController: NSWindowController {
         header.placeEnableControl(in: content.header)
         if tool == .systemStatus || tool == .menuBarShelf || tool == .nearbyTransfer || tool == .fileActions {
             content.showDetail([header, modules.settingsView(for: tool)])
+            return
+        }
+        if SettingsPresentation.usesNativeControls {
+            content.showNativeSettings(tool, header: header, settings: modules.settingsView(for: tool)) {
+                modules.shortcutPicker($0)
+            }
             return
         }
         let shortcuts: [NSView]

@@ -9,8 +9,8 @@
 <p align="center">
   <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175/macos-x-0.0.175-arm64.dmg"><img src="assets/readme/download-arm64.png" width="49%" alt="Apple silicon (arm64) · macOS 14+ · 正式版 DMG" /></a>
   <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175/macos-x-0.0.175-x86_64.dmg"><img src="assets/readme/download-intel.png" width="49%" alt="Intel (x86_64) · macOS 14+ · 正式版 DMG" /></a><br />
-  <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.2/macos-x-0.0.175-compat-arm64.dmg"><img src="assets/readme/download-arm64-preview.png" width="49%" alt="Apple silicon (arm64) · macOS 11–13 · 兼容预览版 DMG" /></a>
-  <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.2/macos-x-0.0.175-compat-x86_64.dmg"><img src="assets/readme/download-intel-preview.png" width="49%" alt="Intel (x86_64) · macOS 10.15.x Catalina, 11–13 · 兼容预览版 DMG" /></a>
+  <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.3/macos-x-0.0.175-compat-arm64.dmg"><img src="assets/readme/download-arm64-preview.png" width="49%" alt="Apple silicon (arm64) · macOS 11–13 · 兼容预览版 DMG" /></a>
+  <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.3/macos-x-0.0.175-compat-x86_64.dmg"><img src="assets/readme/download-intel-preview.png" width="49%" alt="Intel (x86_64) · macOS 10.15.x Catalina, 11–13 · 兼容预览版 DMG" /></a>
 </p>
 
 <details>

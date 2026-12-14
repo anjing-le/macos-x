@@ -161,7 +161,7 @@ final class ModuleCoordinator {
 
     private func start(_ tool: Tool) {
         ensure(tool)
-        switch tool { case .fileActions:fileActions?.start();case .kaomoji: wheel?.start(); case .capture: capture?.start(); case .windowSwitcher: switcher?.start();case .windowLayout:layout?.start(); layout?.refreshPermission(); case .systemStatus: systemStatus?.start(); case .menuBarShelf: menuBarShelf?.start(); case .nearbyTransfer: nearbyTransfer?.start() }
+        switch tool { case .fileActions:fileActions?.start();case .kaomoji: wheel?.start(); case .capture: capture?.start(); case .windowSwitcher: switcher?.start();case .windowLayout:layout?.start(); case .systemStatus: systemStatus?.start(); case .menuBarShelf: menuBarShelf?.start(); case .nearbyTransfer: nearbyTransfer?.start() }
         refreshNearbyPinAction()
     }
     private func stop(_ tool: Tool, remove: Bool) {

@@ -521,6 +521,11 @@ final class CaptureModule: NSObject {
         hint.identifier = .init("capture-pin-help")
         hint.font = .systemFont(ofSize: 12); hint.textColor = .secondaryLabelColor
         hint.preferredMaxLayoutWidth = 600
+        if #unavailable(macOS 11) {
+            let stack = NSStackView(views: [outline, hint, status])
+            stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 14
+            return stack
+        }
         let options = RecordingAudioOptions(defaults: .standard)
         let audioButtons = [AppLanguage.text("系统声音"), AppLanguage.text("麦克风")].enumerated().map { index, title in
             let button = MinimalToggle(title: title, target: self, action: #selector(setRecordingAudio(_:)))

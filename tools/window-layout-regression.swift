@@ -20,6 +20,10 @@ import MacOSXCore
 @main struct Check {
     @MainActor static func main() throws {
         _ = NSApplication.shared
+        let local = NSObject(), global = NSObject()
+        precondition(WindowLayoutModule.needsMonitors(local: local, global: nil))
+        precondition(WindowLayoutModule.needsMonitors(local: nil, global: global))
+        precondition(!WindowLayoutModule.needsMonitors(local: local, global: global))
         let window=NSWindow(contentRect:CGRect(x:70,y:60,width:700,height:450),styleMask:[.titled,.resizable],backing:.buffered,defer:false)
         window.minSize=CGSize(width:360,height:240)
         let original=window.frame

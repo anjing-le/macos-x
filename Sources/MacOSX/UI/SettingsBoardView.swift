@@ -1,6 +1,13 @@
 import MacOSXCore
 import AppKit
 
+enum SettingsPresentation {
+    static var usesNativeControls: Bool {
+        if #available(macOS 11, *) { return false }
+        return true
+    }
+}
+
 @MainActor protocol SettingsShortcutHost: AnyObject {
     func installSettingsShortcut(_ control: NSView)
 }
