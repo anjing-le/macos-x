@@ -97,6 +97,54 @@ func page(_ file: String, height: Int, width: Int = 1000, draw: (CGFloat) -> Voi
     to: root.appendingPathComponent("assets/readme/\(file).png"))
 }
 
+// Replace wechat-group.jpg, then run swift tools/readme.swift --community.
+// Keep the WeChat pixels at 1:1. Check the crop if the export layout changes.
+func community() throws {
+  let folder = root.appendingPathComponent("assets/readme")
+  let source = try Data(contentsOf: folder.appendingPathComponent("wechat-group.jpg"))
+  let original = NSBitmapImageRep(data: source)!.cgImage!
+  let crop = CGRect(x: 40, y: 218, width: 280, height: 280)
+  let code = original.cropping(to: crop)!
+  let art = NSImage(contentsOf: folder.appendingPathComponent("community-art.png"))!
+  let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])!
+  func read(_ image: CGImage) -> String? {
+    (detector.features(in: CIImage(cgImage: image)).first as? CIQRCodeFeature)?.messageString
+  }
+  guard let invite = read(original), read(code) == invite else { fatalError("Check QR crop") }
+  for en in [false, true] {
+    let name = en ? "community.en" : "community"
+    try page(name, height: 170, width: 500) { _ in
+      art.draw(in: NSRect(x: 13, y: 17, width: 136, height: 136),
+               from: .zero, operation: .multiply, fraction: 1)
+      label(en ? "Join the group" : "安静的产品交流群", 240, 105, 19, 182, sketch: true)
+      stroke([(187, 90), (222, 92), (287, 90)], blue, 1.3)
+      label(en ? "Scan with WeChat" : "微信扫码，来聊聊", 240, 72, 12, 180)
+      let arrow = NSBezierPath()
+      arrow.move(to: NSPoint(x: 274, y: 50))
+      arrow.curve(to: NSPoint(x: 338, y: 72), controlPoint1: NSPoint(x: 293, y: 43),
+                  controlPoint2: NSPoint(x: 324, y: 46))
+      blue.setStroke()
+      arrow.lineWidth = 1.6
+      arrow.stroke()
+      stroke([(325, 68), (338, 73), (338, 60)], blue, 1.6)
+      let frame = NSBezierPath(roundedRect: NSRect(x: 344, y: 15, width: 140, height: 140),
+                               xRadius: 7, yRadius: 7)
+      frame.addClip()
+      NSGraphicsContext.current!.imageInterpolation = .none
+      NSGraphicsContext.current!.cgContext.draw(code, in: frame.bounds)
+    }
+    let data = try Data(contentsOf: folder.appendingPathComponent(name + ".png"))
+    let card = NSBitmapImageRep(data: data)!.cgImage!
+    precondition(read(card) == invite, "QR changed")
+  }
+}
+if CommandLine.arguments.contains("--community") {
+  try community()
+  exit(0)
+}
+
+
 // Each half-row is its own link in GitHub Markdown.
 func downloadTile(apple: Bool, preview: Bool, en: Bool) throws {
   let chip = apple ? "arm64" : "intel"

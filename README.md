@@ -36,8 +36,7 @@ On the target Mac, run `sw_vers -productVersion` and compare version components 
 </p>
 
 <p align="center">
-  <strong>Join our WeChat group</strong><br><br>
-  <a href="assets/readme/wechat-group.jpg"><img src="assets/readme/wechat-group.jpg" width="288" alt="Scan with WeChat to join 安静 の 产品交流群 | 001" /></a><br><br>
+  <a href="assets/readme/wechat-group.jpg"><img src="assets/readme/community.en.png" width="100%" alt="Scan with WeChat to join 安静 の 产品交流群 | 001" /></a><br><br>
   <a href="https://github.com/anjing-le/macos-x/issues/new">Report an issue</a> · <a href="https://github.com/anjing-le/macos-x/pulls">Pull requests</a>
 </p>
 

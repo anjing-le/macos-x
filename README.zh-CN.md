@@ -36,8 +36,7 @@
 </p>
 
 <p align="center">
-  <strong>微信扫码加入产品交流群</strong><br><br>
-  <a href="assets/readme/wechat-group.jpg"><img src="assets/readme/wechat-group.jpg" width="288" alt="微信扫码加入安静 の 产品交流群 | 001" /></a><br><br>
+  <a href="assets/readme/wechat-group.jpg"><img src="assets/readme/community.png" width="100%" alt="微信扫码加入安静 の 产品交流群 | 001" /></a><br><br>
   <a href="https://github.com/anjing-le/macos-x/issues/new">反馈问题</a> · <a href="https://github.com/anjing-le/macos-x/pulls">提交 PR</a>
 </p>
 
