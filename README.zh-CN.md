@@ -35,4 +35,10 @@
   </a>
 </p>
 
+<p align="center">
+  <strong>微信扫码加入产品交流群</strong><br><br>
+  <a href="assets/readme/wechat-group.jpg"><img src="assets/readme/wechat-group.jpg" width="288" alt="微信扫码加入安静 の 产品交流群 | 001" /></a><br><br>
+  <a href="https://github.com/anjing-le/macos-x/issues/new">反馈问题</a> · <a href="https://github.com/anjing-le/macos-x/pulls">提交 PR</a>
+</p>
+
 <p align="center"><a href="assets/star-growth.json"><img src="assets/star-growth.png" width="100%" alt="共同成长：GitHub 真实加星日期与数量（UTC），仅统计当前仍在加星的用户，不含已取消的 Star。点击查看数据。" /></a></p>
