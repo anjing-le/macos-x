@@ -79,9 +79,9 @@ func illustration(_ i: Int, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat) {
   art.draw(in: NSRect(x: -w / 2, y: -h / 2, width: w, height: h))
 }
 
-func page(_ file: String, height: Int, draw: (CGFloat) -> Void) throws {
+func page(_ file: String, height: Int, width: Int = 1000, draw: (CGFloat) -> Void) throws {
   let bitmap = NSBitmapImageRep(
-    bitmapDataPlanes: nil, pixelsWide: 2000, pixelsHigh: height * 2,
+    bitmapDataPlanes: nil, pixelsWide: width * 2, pixelsHigh: height * 2,
     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
   NSGraphicsContext.saveGraphicsState()
@@ -91,13 +91,56 @@ func page(_ file: String, height: Int, draw: (CGFloat) -> Void) throws {
   ctx.imageInterpolation = .high
   ctx.cgContext.scaleBy(x: 2, y: 2)
   paper.setFill()
-  NSRect(x: 0, y: 0, width: 1000, height: height).fill()
+  NSRect(x: 0, y: 0, width: width, height: height).fill()
   draw(CGFloat(height))
   try bitmap.representation(using: .png, properties: [:])!.write(
     to: root.appendingPathComponent("assets/readme/\(file).png"))
 }
 
+// Each half-row is its own link in GitHub Markdown.
+func downloadTile(apple: Bool, preview: Bool, en: Bool) throws {
+  let chip = apple ? "arm64" : "intel"
+  let file = "download-" + chip + (preview ? "-preview" : "") + (en ? ".en" : "")
+  let tint = apple ? blue : NSColor(red: 0.33, green: 0.68, blue: 0.44, alpha: 1)
+  try page(file, height: 110, width: 490) { _ in
+    let outline = ink.withAlphaComponent(0.77)
+    // Pencil contacts and crosshatching on the two chip families.
+    for i in 0..<4 {
+      let x = CGFloat(42 + 12 * i)
+      stroke([(x, 25), (x + 0.5, 18)], outline, 2)
+      stroke([(x, 85), (x - 0.6, 92)], outline, 2)
+      stroke([(30, x - 5), (23, x - 5.4)], outline, 2)
+      stroke([(90, x - 5), (97, x - 4.4)], outline, 2)
+    }
+    let chipPath = NSBezierPath(roundedRect: NSRect(x: 30, y: 25, width: 60, height: 60), xRadius: 10, yRadius: 10)
+    tint.withAlphaComponent(0.14).setFill()
+    chipPath.fill()
+    NSGraphicsContext.saveGraphicsState()
+    chipPath.addClip()
+    for i in 0..<51 {
+      let x = CGFloat(i) * 2.3 - 22
+      stroke([(x, 24), (x + 50 + sin(x) * 3, 85)], tint.withAlphaComponent(0.22), 1.1)
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    outline.setStroke()
+    chipPath.lineWidth = 1.8
+    chipPath.stroke()
+    label(apple ? "M" : "intel", 60, 55, apple ? 34 : 19, 56, sketch: true)
+    let title = apple ? (en ? "Apple silicon" : "Apple 芯片") : "Intel"
+    let systems = preview ? (apple ? "11–13" : "10.15–13") : "14+"
+    let edition = preview ? (en ? "Preview" : "兼容预览版") : (en ? "Stable" : "正式版")
+    label(title, 244, 71, 29, 266, sketch: true)
+    label("macOS " + systems + "  ·  " + edition, 244, 37, 20, 277)
+    stroke([(425, 76), (426, 62), (425, 44)], blue, 3)
+    stroke([(412, 56), (425, 43), (438, 57)], blue, 3)
+    stroke([(405, 42), (406, 33), (425, 32), (445, 33), (446, 42)], outline, 2.2)
+  }
+}
+
 for en in [false, true] {
+  for apple in [true, false] {
+    for preview in [false, true] { try downloadTile(apple: apple, preview: preview, en: en) }
+  }
   let suffix = en ? ".en" : ""
   let names =
     en
@@ -127,8 +170,8 @@ for en in [false, true] {
     stroke([(28, 53), (972, 53)])
     label(
       en
-        ? "Download ↓    macOS 14+    ·    Apple silicon / Intel"
-        : "点击下载 ↓    macOS 14+    ·    Apple 芯片 / Intel", 500, 27, 18, 900)
+        ? "Download ↓     Check your macOS version and chip in  → About This Mac"
+        : "下载 ↓     在  → 关于本机 查看系统版本和芯片", 500, 27, 18, 900)
   }
   let hints =
     en

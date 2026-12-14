@@ -1,32 +1,33 @@
 [English](README.md) | **简体中文**
 
-## 下载 macos-x
-
-打开 ** → 关于本机**，先看 macOS 版本，再看「芯片」或「处理器」。点对应的 DMG。
-
-| macOS 版本 | Apple 芯片 · M 系列 (`arm64`) | Intel 处理器 (`x86_64`) |
-| --- | --- | --- |
-| 14 及以上 | [正式版 DMG · Apple](https://github.com/anjing-le/macos-x/releases/download/v0.0.175/macos-x-0.0.175-arm64.dmg) | [正式版 DMG · Intel](https://github.com/anjing-le/macos-x/releases/download/v0.0.175/macos-x-0.0.175-x86_64.dmg) |
-| 11–13 | [兼容预览版 DMG · Apple](https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.2/macos-x-0.0.175-compat-arm64.dmg) | [兼容预览版 DMG · Intel](https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.2/macos-x-0.0.175-compat-x86_64.dmg) |
-| **10.15.x Catalina** | 不适用 | [**Catalina 下载 · Intel DMG**](https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.2/macos-x-0.0.175-compat-x86_64.dmg) |
-| 10.14 及以下 | 不适用 | 暂不支持 |
-
-**安装**　双击 DMG，将 macos-x 拖进「应用程序」，再从那里打开。正式版支持应用内更新。
-
-**兼容预览版**　需手动更新，录屏要求 macOS 13 及以上。尚未在旧系统实机验证，安装包未经 Apple 公证。
-
-<details>
-<summary>让 Agent 帮你选包</summary>
-
-在目标 Mac 上运行 `sw_vers -productVersion` 查看系统版本，按版本号分段比较。运行 `sysctl -n hw.optional.arm64`，结果为 `1` 选 Apple 芯片，为 `0` 选 Intel。若查询失败，请用户核对「关于本机」。Rosetta 下不要单凭 `uname -m` 判断。按表格返回对应的 DMG 直链，跳过 OTA ZIP 和源码包。
-
-</details>
-
 <p align="center">
   <a href="https://github.com/anjing-le/macos-x/releases/latest" title="按系统版本和芯片选择下载">
     <img src="assets/readme/01-cover.png" alt="macos-x 让 Mac 上的常用操作，顺手一点。点击选择 macOS 14 及以上正式版、11–13 兼容预览版，或 Intel 10.15 兼容预览版。" width="100%" />
   </a>
 </p>
+
+<p align="center">
+  <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175/macos-x-0.0.175-arm64.dmg"><img src="assets/readme/download-arm64.png" width="49%" alt="Apple silicon (arm64) · macOS 14+ · 正式版 DMG" /></a>
+  <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175/macos-x-0.0.175-x86_64.dmg"><img src="assets/readme/download-intel.png" width="49%" alt="Intel (x86_64) · macOS 14+ · 正式版 DMG" /></a><br />
+  <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.2/macos-x-0.0.175-compat-arm64.dmg"><img src="assets/readme/download-arm64-preview.png" width="49%" alt="Apple silicon (arm64) · macOS 11–13 · 兼容预览版 DMG" /></a>
+  <a href="https://github.com/anjing-le/macos-x/releases/download/v0.0.175-compat.2/macos-x-0.0.175-compat-x86_64.dmg"><img src="assets/readme/download-intel-preview.png" width="49%" alt="Intel (x86_64) · macOS 10.15.x Catalina, 11–13 · 兼容预览版 DMG" /></a>
+</p>
+
+<details>
+<summary>安装与兼容性</summary>
+
+**安装**　双击 DMG，将 macos-x 拖进「应用程序」，再从那里打开。正式版支持应用内更新。
+
+**兼容预览版**　需手动更新，录屏要求 macOS 13 及以上。尚未在旧系统实机验证，安装包未经 Apple 公证。不支持 macOS 10.14 及更早版本。
+
+</details>
+
+<details>
+<summary>让 Agent 帮你选包</summary>
+
+在目标 Mac 上运行 `sw_vers -productVersion` 查看系统版本，按版本号分段比较。运行 `sysctl -n hw.optional.arm64`，结果为 `1` 选 Apple 芯片，为 `0` 选 Intel。若查询失败，请用户核对「关于本机」。Rosetta 下不要单凭 `uname -m` 判断。按上方四张下载图的替代文字返回对应的 DMG 直链，跳过 OTA ZIP 和源码包。
+
+</details>
 
 <p align="center">
   <a href="assets/readme/02-features.png">
