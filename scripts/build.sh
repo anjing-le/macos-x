@@ -63,7 +63,7 @@ worker_target="$root_dir/vendor/file-actions/target"
 if [[ "$compat" == true ]]; then
     updates_enabled=false
     minimum=11.0
-    [[ "$target_arch" != x86_64 ]] || minimum=10.15.7
+    [[ "$target_arch" != x86_64 ]] || minimum=10.15
     export MX_COMPATIBILITY_ARCH="$target_arch"
     worker_target="${MX_COMPAT_BUILD_DIR:-$root_dir/.build/compat}/rust"
     export CARGO_TARGET_DIR="$worker_target"

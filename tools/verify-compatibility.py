@@ -11,7 +11,7 @@ app = pathlib.Path(sys.argv[1])
 contents = app / 'Contents'
 info = plistlib.loads((contents / 'Info.plist').read_bytes())
 arch = sys.argv[2]
-minimum = {'x86_64': '10.15.7', 'arm64': '11.0'}[arch]
+minimum = {'x86_64': '10.15', 'arm64': '11.0'}[arch]
 def require(ok, why):
     if not ok:
         raise SystemExit(why)

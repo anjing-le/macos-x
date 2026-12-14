@@ -3,7 +3,7 @@ import PackageDescription
 import Foundation
 
 let compatibility = ProcessInfo.processInfo.environment["MX_COMPATIBILITY_ARCH"]
-let minimum: SupportedPlatform = compatibility == "x86_64" ? .macOS("10.15.7")
+let minimum: SupportedPlatform = compatibility == "x86_64" ? .macOS("10.15")
     : compatibility == "arm64" ? .macOS(.v11) : .macOS(.v14)
 let legacy = compatibility == "arm64" || compatibility == "x86_64"
 

@@ -66,7 +66,7 @@ Intel 硬件运行，也不替用户安装应用、操作桌面或测试真实�
 | --- | --- | --- |
 | 14 及以上 | 正式版 arm64 | 正式版 x86_64 |
 | 11–13 | 兼容预览 arm64 | 兼容预览 x86_64 |
-| 10.15.7 | 无此机型 | 兼容预览 x86_64 |
+| 10.15.0–10.15.7 | 无此机型 | 兼容预览 x86_64 |
 
 兼容版构建用 `scripts/build.sh --compat --arch x86_64` 或 `--arch arm64`，默认输出至 dist/compat/架构。先运行 `python3 tools/verify-compatibility.py 应用路径 架构`，再用 build-dmg.sh 制作独立 DMG，并用 run-dmg-regression.sh 验证。兼容包与正式包共用应用标识和数据，不建议并存。保留正式版自动更新，兼容版的检查更新按钮仅打开下载页。
 

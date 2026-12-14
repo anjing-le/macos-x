@@ -649,7 +649,7 @@ import MacOSXCore
             let result = await Task.detached(priority: .userInitiated) { Result {
                 let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
                 let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
-                return try handle.read(upToCount: PromptCollection.byteLimit + 1) ?? Data()
+                return try BoundedFileIO.read(handle, limit: PromptCollection.byteLimit + 1)
             } }.value
             guard !Task.isCancelled, let self, self.importRevision == expected,
                   self.interactionRevision == session else { return }

@@ -53,7 +53,7 @@ final class NearbyFilePipe {
                 guard valid else { throw CancellationError() }
                 if handle == nil { handle = try FileHandle(forReadingFrom: url) }
                 let start = offset
-                let data = try handle!.read(upToCount: NearbyMessage.chunkBytes) ?? Data()
+                let data = try BoundedFileIO.read(handle!, limit: NearbyMessage.chunkBytes)
                 guard data.count <= Int(size - offset) else { throw NearbyFailure.invalid }
                 offset += Int64(data.count); hash.update(data: data)
                 if data.isEmpty {
@@ -77,7 +77,9 @@ final class NearbyFilePipe {
                         attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
                     handle = try FileHandle(forWritingTo: url)
                 }
-                try handle?.write(contentsOf: data); hash.update(data: data); offset += Int64(data.count)
+                guard let handle else { throw NearbyFailure.invalid }
+                try BoundedFileIO.write(data, to: handle)
+                hash.update(data: data); offset += Int64(data.count)
                 return offset
             }
             DispatchQueue.main.async { completion(result) }

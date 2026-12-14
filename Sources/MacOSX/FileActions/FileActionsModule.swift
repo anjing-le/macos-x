@@ -142,7 +142,7 @@ enum FileActionsFinderQuery {
             done.wait()
           }
         }
-        let data = try pipe.fileHandleForReading.read(upToCount: 8192) ?? Data()
+        let data = try BoundedFileIO.read(pipe.fileHandleForReading, limit: 8192)
         logger.info("Finder query exited status=\(process.terminationStatus) bytes=\(data.count)")
         if process.terminationStatus == 0,
           let text = String(data: data, encoding: .utf8)?.trimmingCharacters(
