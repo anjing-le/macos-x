@@ -141,6 +141,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
 
     var onExport: (() -> Void)?
     var onCopied: (() -> Void)?
+    var onScrollCapture: ((CGRect) -> String?)?
     var onEditingChanged: ((Bool) -> Void)?
     private var adjustingRegion = false
     private var regionWasVisible = false
@@ -203,6 +204,10 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
         row.addArrangedSubview(recognitionButton)
         colorButton = CaptureToolButton(.color, title: AppLanguage.text("共用颜色 · 7"), target: self, action: #selector(showColors))
         applyColor(colorIndex); row.addArrangedSubview(colorButton)
+        if #available(macOS 14, *), !editingPin {
+            row.addArrangedSubview(CaptureToolButton(.scroll, title: AppLanguage.text("滚动长截图"),
+                target: self, action: #selector(startScrollCapture)))
+        }
         status.font = .systemFont(ofSize: 10); status.textColor = NSColor(calibratedWhite: 0.3, alpha: 1)
         status.stringValue = ""; status.isHidden = true
         let stack = NSStackView(views: [row, status]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 4
@@ -462,7 +467,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
         textInput?.delegate = nil; textInput?.removeFromSuperview(); textInput = nil; textAnnotation = nil; textLayout = nil; textFirstLineHeight = nil
         textEditingFrame?.removeFromSuperview(); textEditingFrame = nil; textDrag = nil
         let callback = onClose; onClose = nil; onExport = nil; onCopied = nil; onPin = nil
-        onEditingChanged = nil; onReselect = nil; colorAtPointer = nil; onApply = nil; callback?()
+        onScrollCapture = nil; onEditingChanged = nil; onReselect = nil; colorAtPointer = nil; onApply = nil; callback?()
     }
     private func updateToolButtons() { for button in toolButtons { button.state = button.tag == canvas.tool?.rawValue ? .on : .off } }
     @objc private func changeTool(_ sender: NSButton) {
@@ -523,6 +528,17 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
             }
         } else { copyImage(closeAfter: true) }
     }
+    @objc private func startScrollCapture() {
+        guard !closed, !editingPin, !adjustingRegion, !exporting, let onScrollCapture else { return }
+        // Switching to live pixels must never silently lose work, especially redactions.
+        guard annotations.isEmpty, textInput == nil, undo.isEmpty, redo.isEmpty else {
+            showStatus(AppLanguage.text("已有标注，请重新框选后再滚动截图。"))
+            return
+        }
+        cancelRecognition()
+        if let error = onScrollCapture(selectionFrame) { showStatus(error) }
+    }
+
     @objc func copyRecognizedText() {
         guard !closed, !exporting, recognition == nil else { return }
         finishText(commit: true)

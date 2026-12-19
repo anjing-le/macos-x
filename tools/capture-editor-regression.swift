@@ -696,6 +696,8 @@ import AppKit
         CaptureCanvas.verifyLiveMosaicFixture()
         PinEntry.verifyNumberTransformsFixture()
         PinEntry.verifyTextCopyFixture()
+        PinEntry.verifyQRFixture()
+        if #available(macOS 14, *) { verifyScrollCaptureFixture() }
         let receiver = RecordingControlReceiver()
         let barDomain = "cc.anjing.macos-x.recording-controls-fixture.\(UUID().uuidString)"
         let barDefaults = UserDefaults(suiteName: barDomain)!
@@ -735,6 +737,14 @@ import AppKit
         let context = CaptureRaster.context(width: 200, height: 160)!
         context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 200, height: 160))
         let image = context.makeImage()!
+        if #available(macOS 14, *) {
+            for pin in [false, true] {
+                let editor = CaptureEditor(image: image, selectionFrame: CGRect(x: 0, y: 0, width: 200, height: 160),
+                                           editingPin: pin, defaults: defaults)
+                editor.verifyScrollingEntry()
+                editor.close()
+            }
+        }
         PinEntry.verifyVisibilityJourney(image: image,defaults: defaults)
         CapturePins.verifyGroupVisibilityJourney(image:image)
         let hiddenEditor = CaptureEditor(image:image,editingPin:true,defaults:defaults,presentWindow:{ _,focus in precondition(!focus) })

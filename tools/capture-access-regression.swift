@@ -213,7 +213,16 @@ final class NSSavePanel {
     func toggleAll() {}
     func closeAll() {}
 }
+@MainActor final class ScrollCapture {
+    static weak var current: ScrollCapture?
+    private var finish: ((Bool) -> Void)?
+    init?(screen: CaptureScreen, region: CGRect) {}
+    func start(_ finish: @escaping (Bool) -> Void) { self.finish = finish; Self.current = self }
+    func cancel() { complete(false) }
+    func complete(_ copied: Bool) { Self.current = nil; finish?(copied); finish = nil }
+}
 @MainActor final class CaptureEditor {
+    var onScrollCapture: ((CGRect) -> String?)?
     var onExport: (() -> Void)?, onCopied: (() -> Void)?, onClose: (() -> Void)?, onPin: ((CGImage) -> Void)?
     var onEditingChanged: ((Bool) -> Void)?
     var selectionFrame: CGRect
@@ -782,6 +791,32 @@ private struct CheckFailure: Error { let message: String }
             try require(CaptureSelection.dismissals == newSession, "late pin cannot dismiss a newer screenshot session")
             try await wait({ MockCapture.pendingContent == 1 }, "new session metadata")
             pinModule.stop(); MockCapture.content(error: unrelated); try await settle()
+            if #available(macOS 14, *) {
+                let scrollModule = CaptureModule(images: CaptureImageService(reuseDisplayMetadata: false))
+                scrollModule.start()
+                for test in 0..<3 {
+                    scrollModule.capture()
+                    try await succeedImage(image)
+                    try await wait({ CaptureSelection.lastCompletion != nil }, "scroll selection")
+                    CaptureSelection.lastCompletion?(.edit(region))
+                    try await wait({ CaptureEditor.current != nil }, "scroll editor")
+                    let enter = CaptureEditor.current!.onScrollCapture!
+                    try require(enter(region.offsetBy(dx: 10, dy: 0)) != nil && CaptureEditor.current != nil,
+                                "Cross-screen requests keep the original selection")
+                    let before = CaptureSelection.dismissals
+                    try require(enter(region) == nil && CaptureEditor.current == nil && ScrollCapture.current != nil &&
+                                CaptureSelection.dismissals == before + 1, "Scrolling releases both frozen layers")
+                    scrollModule.pin(); scrollModule.shelve(); scrollModule.toggleRecording()
+                    try require(ScrollCapture.current != nil && CapturePins.pending.isEmpty, "Scrolling owns the session")
+                    if test == 0 { ScrollCapture.current?.complete(true) }
+                    if test == 1 {
+                        try require(!scrollModule.capture() && ScrollCapture.current != nil, "Repeated F1 cannot discard a long image")
+                        ScrollCapture.current?.cancel()
+                    }
+                    if test == 2 { scrollModule.stop() }
+                    try require(ScrollCapture.current == nil, "Copy, cancellation or disabling must close scrolling")
+                }
+            }
             let placementModule = CaptureModule(images: CaptureImageService(reuseDisplayMetadata: false)); placementModule.start(); placementModule.capture()
             try await succeedImage(image)
             try await wait({ CaptureSelection.lastCompletion != nil }, "copied screenshot selection")

@@ -6457,5 +6457,155 @@
       "raw": false,
       "multiline": false
     }
+  ],
+  "正在识别二维码…": [
+    {
+      "file": "Sources/MacOSX/Capture/CapturePinQR.swift",
+      "line": 27,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "未识别到二维码": [
+    {
+      "file": "Sources/MacOSX/Capture/CapturePinQR.swift",
+      "line": 69,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "二维码识别失败，请重试": [
+    {
+      "file": "Sources/MacOSX/Capture/CapturePinQR.swift",
+      "line": 70,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "已复制二维码内容": [
+    {
+      "file": "Sources/MacOSX/Capture/CapturePinQR.swift",
+      "line": 146,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "请先结束录屏。": [
+    {
+      "file": "Sources/MacOSX/Capture/CaptureModule.swift",
+      "line": 451,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "请在同一屏幕内框选较大的滚动区域。": [
+    {
+      "file": "Sources/MacOSX/Capture/CaptureModule.swift",
+      "line": 454,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "选区过大，请缩小范围。": [
+    {
+      "file": "Sources/MacOSX/Capture/CaptureModule.swift",
+      "line": 457,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "滚动长截图": [
+    {
+      "file": "Sources/MacOSX/Capture/CaptureEditor.swift",
+      "line": 208,
+      "raw": false,
+      "multiline": false
+    },
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 186,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "已有标注，请重新框选后再滚动截图。": [
+    {
+      "file": "Sources/MacOSX/Capture/CaptureEditor.swift",
+      "line": 535,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "识别二维码": [
+    {
+      "file": "Sources/MacOSX/Capture/CapturePins.swift",
+      "line": 465,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "已停止滚动截图，可复制已有部分": [
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 329,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "{0} px · Enter 复制 · Esc 取消": [
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 241,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "未接上，请往回滚一点": [
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 348,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "已到上限，请复制": [
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 349,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "在框内缓慢向下滚动": [
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 350,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "截图中断，可复制已有部分": [
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 356,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "无法截图，请检查录屏权限": [
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 358,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "无法开始滚动截图，请重试": [
+    {
+      "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
+      "line": 360,
+      "raw": false,
+      "multiline": false
+    }
   ]
 }

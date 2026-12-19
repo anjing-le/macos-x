@@ -9,6 +9,7 @@ final class CaptureModule: NSObject {
     private let logger = Logger(subsystem:"cc.anjing.macos-x",category:"capture-pin")
     private let images: CaptureImageService
     private let selection = CaptureSelection()
+    private var cancelScroll: (() -> Void)?
     private let pins = CapturePins()
     private let shelf = CaptureShelf()
     private var shelfAfterEditor = false
@@ -75,6 +76,7 @@ final class CaptureModule: NSObject {
         setStatus(recordingState == .idle ? AppLanguage.text("已就绪") : AppLanguage.text("正在保存录屏…"))
     }
     func stop() {
+        cancelScroll?()
         running = false; generation &+= 1
         shelf.stop(); shelfAfterEditor = false
         images.cancel(); captureTicket?.cancel(); captureTicket = nil
@@ -100,7 +102,7 @@ final class CaptureModule: NSObject {
 
     @discardableResult
     func capture(snapshotReady: (() -> Void)? = nil) -> Bool {
-        guard running, !terminating, recordingState != .choosing else { return false }
+        guard running, !terminating, cancelScroll == nil, recordingState != .choosing else { return false }
         finishSnapshot()
         self.snapshotReady = snapshotReady
         captureRevision &+= 1; let expected = generation, captureRevision = captureRevision
@@ -241,7 +243,7 @@ final class CaptureModule: NSObject {
         pins.add(image)
     }
     func pin() {
-        guard running, !terminating, recordingState != .choosing else { return }
+        guard running, !terminating, cancelScroll == nil, recordingState != .choosing else { return }
         logger.info("F3 editor=\(self.editor != nil) capture_active=\(self.captureInProgress) pending=\(self.editorPending) capacity_available=\(self.pins.canAdd)")
         if pins.applyActiveEdit() { return }
         guard pins.canAdd else { logger.info("pin rejected: capacity"); setStatus("最多 8 张贴图，请先关闭一张。"); return }
@@ -252,7 +254,7 @@ final class CaptureModule: NSObject {
     }
 
     func shelve() {
-        guard running, !terminating, recordingState != .choosing else { return }
+        guard running, !terminating, cancelScroll == nil, recordingState != .choosing else { return }
         if shelf.focusIfAlreadyOpen() { return }
         guard shelf.canAdd else {
             if !shelf.showForKeyboard() { shelf.showMessage(AppLanguage.text("晾衣杆正在处理或已满，请稍后重试或整理。")) }; return
@@ -330,6 +332,7 @@ final class CaptureModule: NSObject {
     }
 
     func toggleRecording() {
+        guard cancelScroll == nil else { return }
         guard #available(macOS 13, *) else {
             handle(CaptureFailure.message(AppLanguage.text("录屏需要 macOS 13 或更高版本。")))
             return
@@ -441,6 +444,40 @@ final class CaptureModule: NSObject {
         }
         let editor = CaptureEditor(image: image, selectionFrame: region)
         let expected = generation, revision = captureRevision
+        if #available(macOS 14, *) {
+            editor.onScrollCapture = { [weak self, weak editor] rect in
+                guard let self, let editor, self.editor === editor, self.running,
+                      self.generation == expected, self.captureRevision == revision else { return nil }
+                guard self.recordingState == .idle else { return AppLanguage.text("请先结束录屏。") }
+                guard rect.width >= 80, rect.height >= 100,
+                      let screen = self.screenDescriptors().first(where: { $0.frame.contains(rect) }) else {
+                    return AppLanguage.text("请在同一屏幕内框选较大的滚动区域。")
+                }
+                guard let session = ScrollCapture(screen: screen, region: rect) else {
+                    return AppLanguage.text("选区过大，请缩小范围。")
+                }
+                self.cancelScroll = { session.cancel() }
+                editor.onClose = nil
+                editor.close()
+                self.editor = nil
+                self.selection.dismiss()
+                self.captureInProgress = true
+                self.captureTicket?.cancel()
+                self.captureTicket = nil
+                session.start { [weak self] copied in
+                    guard let self, self.generation == expected, self.captureRevision == revision else { return }
+                    self.cancelScroll = nil
+                    self.captureInProgress = false
+                    self.shelf.setSuspended(false)
+                    if copied {
+                        self.lastRegion = rect
+                        self.copiedRegion = nil
+                    }
+                    self.setStatus(copied ? AppLanguage.text("已复制截图。") : AppLanguage.text("已取消。"))
+                }
+                return nil
+            }
+        }
         editor.onCopied = { [weak self, weak editor] in
             guard let self, self.running, self.generation == expected,
                   self.captureRevision == revision, self.editor === editor else { return }

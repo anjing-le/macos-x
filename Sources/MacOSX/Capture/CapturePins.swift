@@ -137,6 +137,7 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
     private let textRecognizer: (CGImage, VNRecognizeTextRequest) throws -> String
     private var recognition: VNRecognizeTextRequest?
     private var recognitionTicket: CaptureImageService.Ticket?
+    private var qrPreview: CapturePinQR?
     private var transform = CapturePinTransform()
     private var baseSize: CGSize
     private var zoom: CGFloat = 1
@@ -187,6 +188,11 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
         window.contentView = view; window.initialFirstResponder = view
         window.setFrame(rect, display: false)
         view.onCommand = { [weak self] in self?.perform($0) }
+        view.dismissPreview = { [weak self] in
+            guard let preview = self?.qrPreview else { return false }
+            preview.dismiss()
+            return true
+        }
         view.onMenu = { [weak self] in self?.menu() ?? NSMenu() }
         view.onSampling = { [weak self] in self?.setSampling($0) }
         view.onColor = { [weak self] color in
@@ -258,7 +264,7 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
         editor?.onClose = nil; editor?.close(); editor = nil
         savePanel?.cancel(nil); savePanel = nil; view.stopTracking(); window.acceptsMouseMovedEvents = false
         onClose?(); onClose = nil; onStatus = nil
-        view.onCommand = nil; view.onMenu = nil; view.onSampling = nil; view.onColor = nil
+        view.onCommand = nil; view.onMenu = nil; view.onSampling = nil; view.onColor = nil; view.dismissPreview = nil
         window.delegate = nil
     }
     func dispose() { onClose = nil; window.close(); if !closed { windowWillClose(Notification(name: NSWindow.willCloseNotification)) } }
@@ -320,12 +326,22 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
         }
     }
     private func cancelRecognition() {
+        qrPreview?.dismiss()
         guard let request=recognition else { return }
         request.cancel(); recognition=nil; recognitionTicket?.cancel();recognitionTicket=nil
         if !closed { onStatus?(AppLanguage.text("已取消文字提取")) }
     }
+    @objc private func recognizeQR() {
+        guard !closed, !hidden, !exporting, !preparingEditor, editor == nil, qrPreview == nil else { return }
+        cancelRecognition()
+        let preview = CapturePinQR(clipboard: clipboard)
+        qrPreview = preview
+        preview.onDismiss = { [weak self] in self?.qrPreview = nil }
+        preview.start(image: image, transform: transform, anchor: view, queue: queue)
+    }
     @objc private func copyRecognizedText() {
         guard !closed,!exporting,!preparingEditor,editor == nil,recognition == nil else { return }
+        qrPreview?.dismiss()
         let request=CaptureTextRecognition.request(), original=image, transform=transform, lifetime=lifetime, recognize=textRecognizer
         let ticket=CaptureImageService.Ticket();recognitionTicket=ticket
         let clipboardRevision = clipboard.changeCount
@@ -446,6 +462,9 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
         let text=NSMenuItem(title:AppLanguage.text("复制文字"),action:#selector(copyRecognizedText),keyEquivalent:"c")
         text.keyEquivalentModifierMask=[.command,.shift];text.target=self
         menu.insertItem(text,at:1)
+        let qr = NSMenuItem(title: AppLanguage.text("识别二维码"), action: #selector(recognizeQR), keyEquivalent: "")
+        qr.target = self
+        menu.insertItem(qr, at: 2)
         menu.addItem(.separator())
         for (tag, title) in [(1, AppLanguage.text("放大")), (2, AppLanguage.text("缩小")), (3, AppLanguage.text("顺时针旋转")), (4, AppLanguage.text("逆时针旋转")),
                              (5, AppLanguage.text("水平翻转")), (6, AppLanguage.text("垂直翻转")), (7, thumbnail ? AppLanguage.text("恢复尺寸") : AppLanguage.text("缩略图")), (9, AppLanguage.text("关闭"))] {
@@ -471,6 +490,7 @@ private final class PinView: NSView {
     private var zoomDismissal: Task<Void, Never>?
     var onCommand: ((PinCommand) -> Void)?
     var onMenu: (() -> NSMenu)?
+    var dismissPreview: (() -> Bool)?
     var onSampling: ((Bool) -> Void)?
     var onColor: ((String) -> Void)?
     private var drag: CapturePinDrag?
@@ -576,7 +596,10 @@ private final class PinView: NSView {
             if !event.isARepeat { onCommand?(.edit) }
             return
         }
-        if event.keyCode == 53 { onCommand?(.close); return }
+        if event.keyCode == 53 {
+            if dismissPreview?() != true { onCommand?(.close) }
+            return
+        }
         if event.keyCode == 36 || event.keyCode == 76 { onCommand?(.copy); return }
         if event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty,
            let key=event.charactersIgnoringModifiers,["1","2","3","4"].contains(key) {

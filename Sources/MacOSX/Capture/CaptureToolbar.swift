@@ -21,7 +21,7 @@ final class CaptureToolbarSurface: NSView {
 
 @MainActor
 final class CaptureToolButton: NSButton {
-    enum Glyph { case rectangle, arrow, pen, text, mosaic, recognition, color, swatch }
+    enum Glyph { case rectangle, arrow, pen, text, mosaic, recognition, color, swatch, scroll }
     let glyph: Glyph
     var ink = SketchPalette.coral { didSet { needsDisplay = true } }
     private var hovered = false
@@ -95,6 +95,11 @@ final class CaptureToolButton: NSButton {
             }
             line([CGPoint(x: 12, y: 21), CGPoint(x: 22, y: 21)])
             line([CGPoint(x: 17, y: 21), CGPoint(x: 17, y: 12)])
+        case .scroll:
+            line([CGPoint(x: 8, y: 20), CGPoint(x: 8, y: 26), CGPoint(x: 26, y: 26), CGPoint(x: 26, y: 20)])
+            line([CGPoint(x: 8, y: 14), CGPoint(x: 8, y: 8), CGPoint(x: 26, y: 8), CGPoint(x: 26, y: 14)])
+            line([CGPoint(x: 17, y: 22), CGPoint(x: 17, y: 12)])
+            line([CGPoint(x: 13, y: 16), CGPoint(x: 17, y: 12), CGPoint(x: 21, y: 16)])
         case .color:
             let palette = CapturePaletteShape.path(in: NSRect(x: 5, y: 5, width: 24, height: 24))
             SketchPalette.paper.setFill(); palette.fill(); path.append(palette)
