@@ -114,7 +114,7 @@ import AppKit
     func beginPendingRecognitionFixture() {
         toolbarVisible = false
         recognition = VNRecognizeTextRequest(); recognitionButton.isEnabled = false
-        showStatus("正在提取文字…")
+        showStatus(AppLanguage.text("正在提取文字…"))
     }
     var recognitionWasCancelled: Bool { recognition == nil && recognitionButton.isEnabled && status.isHidden && status.stringValue.isEmpty }
     func showFixtureStatus(_ value: String) { toolbarVisible = false; showStatus(value) }
