@@ -24,6 +24,7 @@ enum SettingsPresentation {
     private let slice: CGRect
     var pinGlow: Bool?
     var promptList: Bool?
+    var hasCompanionGuide = false
     var backdropOnly = false
     var checkOnly = false
     init(title: String, asset: String, slice: CGRect, target: AnyObject?, action: Selector?) {
@@ -128,7 +129,8 @@ enum SettingsPresentation {
             let box = bounds.height < 70 ? CGRect(x:6,y:8,width:32,height:bounds.height-16) : CGRect(x:12,y:36,width:bounds.width-24,height:bounds.height-48)
             let scale = min(max(0, box.width) / max(1, source.width), max(0, box.height) / max(1, source.height))
             let size = CGSize(width: source.width * scale, height: source.height * scale)
-            let picture = CGRect(x: box.midX-size.width/2, y: box.midY-size.height/2, width: size.width, height: size.height)
+            let center = box.midX - (hasCompanionGuide ? 54 : 0)
+            let picture = CGRect(x: center-size.width/2, y: box.midY-size.height/2, width: size.width, height: size.height)
             image.draw(in: picture,
                        from: source, operation: .sourceOver, fraction: 1,
                        respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
@@ -167,6 +169,53 @@ enum SettingsPresentation {
     }
 }
 
+/// The wordless artwork is shared by the two localizations. These illustrations
+/// describe actions in the editor and on a pin, not additional shortcut controls.
+@MainActor final class CaptureActionGuide: NSView {
+    enum Action: Int { case scroll, qr }
+    let action: Action
+    let caption: NSTextField
+    private let sheet = IllustratedSettingChoice.artwork("GuideCaptureActions")
+    override var isFlipped: Bool { true }
+
+    init(_ action: Action) {
+        self.action = action
+        let title = action == .scroll ? AppLanguage.text("滚动长截图") : AppLanguage.text("右键识别二维码")
+        let help = action == .scroll
+            ? AppLanguage.text("框选后点工具栏的向下箭头，在选区内缓慢向下滚动。")
+            : AppLanguage.text("右键点击贴图，选择“识别二维码”，再点复制。")
+        caption = NSTextField(labelWithString: title)
+        super.init(frame: .zero)
+        identifier = .init(action == .scroll ? "capture-scroll-guide" : "capture-qr-guide")
+        caption.font = .systemFont(ofSize: 11)
+        caption.alignment = .center
+        caption.textColor = SketchPalette.ink
+        caption.setAccessibilityElement(false)
+        addSubview(caption)
+        toolTip = help
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(title)
+        setAccessibilityHelp(help)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        caption.frame = CGRect(x: 0, y: bounds.height - 16, width: bounds.width, height: 16)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let sheet else { return }
+        let half = sheet.size.width / 2
+        let source = CGRect(x: CGFloat(action.rawValue) * half, y: 0, width: half, height: sheet.size.height)
+        let side = min(68, bounds.width, max(0, bounds.height - 15))
+        let box = CGRect(x: bounds.midX - side / 2, y: bounds.height - 15 - side, width: side, height: side)
+        sheet.draw(in: box, from: source, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                   hints: [.interpolation: NSImageInterpolation.high])
+    }
+}
+
 /// Read-only keycaps and pencil diagrams, kept in the pin column rather than a second help page.
 @MainActor final class CapturePinShortcutGuide: NSView {
     let context = NSTextField(labelWithString:AppLanguage.text("非编辑时"))
@@ -189,16 +238,18 @@ enum SettingsPresentation {
     }
     required init?(coder:NSCoder) { nil }
     var contentTop:CGFloat { max(0,(bounds.height-88)/2) }
+    // Compress the gaps, keeping the diagrams, type and keycaps at their native size.
+    private var spacingScale: CGFloat { min(1, max(0, (bounds.height - 15) / 73)) }
     func iconRect(_ index:Int)->CGRect {
-        CGRect(x:CGFloat(index)*bounds.width/4+(bounds.width/4-40)/2,y:contentTop+18,width:40,height:30)
+        CGRect(x:CGFloat(index)*bounds.width/4+(bounds.width/4-40)/2,y:contentTop+floor(18 * spacingScale),width:40,height:30)
     }
     override func layout() {
         super.layout()
         context.frame=CGRect(x:0,y:contentTop,width:bounds.width,height:15)
         for index in 0..<4 {
             let center=(CGFloat(index)+0.5)*bounds.width/4
-            keys[index].frame=CGRect(x:center-10,y:contentTop+51,width:20,height:18)
-            captions[index].frame=CGRect(x:CGFloat(index)*bounds.width/4,y:contentTop+73,width:bounds.width/4,height:15)
+            keys[index].frame=CGRect(x:center-10,y:contentTop+floor(51 * spacingScale),width:20,height:18)
+            captions[index].frame=CGRect(x:CGFloat(index)*bounds.width/4,y:contentTop+floor(73 * spacingScale),width:bounds.width/4,height:15)
         }
     }
     private func line(_ points:[CGPoint],color:NSColor? = nil,width:CGFloat = 1.3) {
@@ -274,6 +325,9 @@ enum SettingsPresentation {
     required init?(coder: NSCoder) { nil }
     override func layout() {
         super.layout()
+        if AppLanguage.current == .english {
+            title.font = SketchPalette.heading(bounds.width < 250 ? 15 : 18)
+        }
         title.frame = CGRect(x: 76, y: 9, width: max(0, bounds.width - keySize.width - 90), height: 25)
         shortcut.frame = CGRect(x: max(76, bounds.width - keySize.width - 8), y: 6, width: keySize.width, height: keySize.height)
         shortcut.layoutSubtreeIfNeeded()
@@ -316,6 +370,7 @@ enum SettingsPresentation {
     private var art: [NSView] = []
     private var shelfCard: CaptureShelfSettingsCard?
     private var pinGuide: CapturePinShortcutGuide?
+    private var actionGuides: [CaptureActionGuide] = []
     private var layoutArtwork: [NSImageView] = []
     private var layoutCaptions: [NSTextField] = []
     private var hostsShortcut: Bool { kind == "kaomoji" && settings is SettingsShortcutHost }
@@ -425,6 +480,12 @@ enum SettingsPresentation {
                 let image=IllustratedSettingChoice(title:title,asset:"GuideCapture",slice:CGRect(x:CGFloat(index)/3,y:0,width:1/3,height:1),target:nil,action:nil)
                 image.isEnabled=false; image.setAccessibilityRole(.image); addSubview(image); art.append(image)
             }
+            if #available(macOS 14, *) { actionGuides.append(CaptureActionGuide(.scroll)) }
+            actionGuides.append(CaptureActionGuide(.qr))
+            for guide in actionGuides {
+                (art[guide.action.rawValue] as? IllustratedSettingChoice)?.hasCompanionGuide = true
+                addSubview(guide)
+            }
             for (index,title) in [AppLanguage.text("无边缘"), AppLanguage.text("白光边缘")].enumerated() {
                 let button=IllustratedSettingChoice(title:title,asset:"GuideCapture",slice:CGRect(x:1/3,y:0,width:1/3,height:1),target:self,action:#selector(selectOutline(_:)))
                 button.pinGlow=index == 1; button.tag=index; button.toolTip=index == 1 ? AppLanguage.text("贴图显示白光边缘") : AppLanguage.text("贴图不显示边缘"); button.setAccessibilityLabel(AppLanguage.text("贴图：{0}", String(describing: (title)))); selectors.append(button); addSubview(button)
@@ -503,7 +564,8 @@ enum SettingsPresentation {
         backdrop.draw(in:CGRect(x:0,y:0,width:bounds.width,height:backdropHeight),from:source,operation:.sourceOver,fraction:1,respectFlipped:true,hints:[.interpolation:NSImageInterpolation.high])
         if kind == "capture" {
             // Remove the old quote's lead-in arrow as well; the F3 key sits directly over its guide.
-            CapturePinShortcutGuide.drawPaper(in:slot(CGRect(x:0.541,y:0.16,width:0.089,height:0.1)))
+            CapturePinShortcutGuide.drawPaper(in:slot(CGRect(x:0.541,y:0.16,width:0.089,height:0.118)))
+            CapturePinShortcutGuide.drawPaper(in:slot(CGRect(x:0.353,y:0.235,width:0.19,height:0.044)))
         }
         for (index,shortcut) in shortcuts.enumerated() where shortcutIssues[index] != nil {
             SketchPencil.stroke(SketchPencil.outline(in:convert(shortcut.bounds, from: shortcut).insetBy(dx:1,dy:1),radius:7),color:SketchPalette.coral,width:1.5)
@@ -521,15 +583,31 @@ enum SettingsPresentation {
         for view in art { view.isHidden=true }
         for choice in selectors { choice.backdropOnly=true; choice.checkOnly=kind == "capture" }
         if kind == "capture" {
+            // Align both captions with OCR, reserving room for all four pin shortcuts.
+            let guideBottom = backdropHeight * 0.275
+            let guideHeight = min(78, backdropHeight * 0.165)
+            for guide in actionGuides {
+                guide.isHidden = false
+                let x: CGFloat = guide.action == .scroll ? 0.221 : 0.536
+                guide.frame = CGRect(x: bounds.width * x, y: guideBottom - guideHeight,
+                                     width: bounds.width * 0.11, height: guideHeight)
+                guide.layoutSubtreeIfNeeded()
+            }
             pinGuide?.usesBackdrop=true
-            pinGuide?.frame=slot(CGRect(x:0.353,y:0.235,width:0.287,height:0.26))
+            pinGuide?.frame=CGRect(x: bounds.width * 0.353, y: guideBottom, width: bounds.width * 0.287,
+                                   height: backdropHeight * 0.498 - guideBottom)
             pinGuide?.layoutSubtreeIfNeeded();pinGuide?.needsDisplay=true
             for (i,view) in shortcuts.prefix(4).enumerated() { view.frame=slot(Self.captureKeySlots[i]) }
             shelfCard?.keySize = shortcuts[0].frame.size
             shelfCard?.frame = slot(CGRect(x: 0.028, y: 0.665, width: 0.31, height: 0.165))
             shelfCard?.layoutSubtreeIfNeeded()
             for (i,view) in selectors.enumerated() { view.frame=slot(Self.captureOutlineSlots[i]) }
-            for (i,hint) in captureHints.enumerated() { hint.isHidden=false; hint.frame=slot(i == 0 ? CGRect(x:0.13,y:0.235,width:0.17,height:0.045) : CGRect(x:0.68,y:0.68,width:0.29,height:0.06)) }
+            for hint in captureHints { hint.isHidden = false }
+            captureHints[0].font = .systemFont(ofSize: 11)
+            let ocrWidth = ceil(captureHints[0].intrinsicContentSize.width)
+            let ocrX = min(shortcuts[0].frame.midX - ocrWidth / 2, bounds.width * 0.22 - ocrWidth)
+            captureHints[0].frame = CGRect(x: ocrX, y: guideBottom - 16, width: ocrWidth, height: 16)
+            captureHints[1].frame = slot(CGRect(x:0.68,y:0.68,width:0.29,height:0.06))
             let audioSlot = slot(CGRect(x: 0.695, y: 0.758, width: 0.275, height: 0.065))
             layoutAudio(in: audioSlot)
             settings.frame=slot(CGRect(x:0,y:0.838,width:1,height:0.162))
@@ -549,7 +627,11 @@ enum SettingsPresentation {
         refreshChoices()
         let width = max(0, (rect.width - 8) / 2)
         for (i, button) in audioChoices.enumerated() {
-            if AppLanguage.current == .english { button.font = .systemFont(ofSize: 12) }
+            if AppLanguage.current == .english {
+                button.font = .systemFont(ofSize: 12)
+                let title = width < 118 ? (i == 0 ? AppLanguage.text("系统") : AppLanguage.text("话筒")) : sourceAudio[i].title
+                if button.title != title { button.title = title }
+            }
             button.frame = CGRect(x: rect.minX + CGFloat(i) * (width + 8), y: rect.minY,
                                   width: width, height: max(30, rect.height))
         }
@@ -592,7 +674,16 @@ enum SettingsPresentation {
         for view in art { view.isHidden=false }
         for choice in selectors { choice.backdropOnly=false }
         for hint in captureHints { hint.isHidden=true }
+        captureHints[0].font = .systemFont(ofSize: 13)
         pinGuide?.usesBackdrop=false;pinGuide?.needsDisplay=true
+        for guide in actionGuides {
+            guide.isHidden = !compact
+            if compact {
+                let y: CGFloat = guide.action == .scroll ? 31 : 227
+                guide.frame = CGRect(x: w / 2 + 4, y: y, width: 100, height: 80)
+                guide.layoutSubtreeIfNeeded()
+            }
+        }
         if compact && kind == "capture" {
             pinGuide?.frame=CGRect(x:0,y:504,width:w,height:96)
             pinGuide?.layoutSubtreeIfNeeded()

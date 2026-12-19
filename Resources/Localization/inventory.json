@@ -4116,7 +4116,7 @@
   "⌘T 提取文字": [
     {
       "file": "Sources/MacOSX/UI/SettingsBoardView.swift",
-      "line": 239,
+      "line": 388,
       "raw": false,
       "multiline": false
     }
@@ -4124,7 +4124,7 @@
   "框选后 Enter 开始录屏": [
     {
       "file": "Sources/MacOSX/UI/SettingsBoardView.swift",
-      "line": 239,
+      "line": 388,
       "raw": false,
       "multiline": false
     }
@@ -6526,6 +6526,12 @@
       "line": 186,
       "raw": false,
       "multiline": false
+    },
+    {
+      "file": "Sources/MacOSX/UI/SettingsBoardView.swift",
+      "line": 183,
+      "raw": false,
+      "multiline": false
     }
   ],
   "已有标注，请重新框选后再滚动截图。": [
@@ -6604,6 +6610,30 @@
     {
       "file": "Sources/MacOSX/Capture/ScrollCapture.swift",
       "line": 360,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "右键识别二维码": [
+    {
+      "file": "Sources/MacOSX/UI/SettingsBoardView.swift",
+      "line": 183,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "框选后点工具栏的向下箭头，在选区内缓慢向下滚动。": [
+    {
+      "file": "Sources/MacOSX/UI/SettingsBoardView.swift",
+      "line": 185,
+      "raw": false,
+      "multiline": false
+    }
+  ],
+  "右键点击贴图，选择“识别二维码”，再点复制。": [
+    {
+      "file": "Sources/MacOSX/UI/SettingsBoardView.swift",
+      "line": 186,
       "raw": false,
       "multiline": false
     }

@@ -6,8 +6,8 @@ configuration=release
 compat=false
 unset MX_COMPATIBILITY_ARCH
 output_dir="$root_dir/dist"
-version=0.0.176
-build_number=178
+version=0.0.177
+build_number=179
 sign_identity="${MACOSX_SIGN_IDENTITY:-}"
 sign_keychain="${MACOSX_SIGN_KEYCHAIN:-}"
 local_signing=false
@@ -18,7 +18,7 @@ feed_url="${MACOSX_FEED_URL:-}"
 usage() {
     cat <<'USAGE'
 Usage: scripts/build.sh [--compat] [--disable-updates] [--configuration debug|release]
-       [--version 0.0.176] [--build-number 178] [--output-dir path]
+       [--version 0.0.177] [--build-number 179] [--output-dir path]
        [--sign-identity pinned-certificate-SHA1 | "Apple Development: ..." | "Developer ID Application: ..."]
        [--sign-keychain path] [--arch arm64|x86_64]
 Default: host architecture, OTA enabled; an explicit certificate identity is required.
@@ -183,7 +183,7 @@ cp "$worker_target/THIRD_PARTY_NOTICES.txt" "$app/Contents/Resources/FileActions
 cp "$bin_dir/MacOSX" "$app/Contents/MacOS/MacOSX"
 [[ "$compat" == true ]] || cp "$root_dir/Resources/Sparkle-LICENSE.txt" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 cp "$root_dir/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
-for asset in HiddenBar-LICENSE.txt SketchFont.ttf SketchFont-OFL.txt SketchPaper.png CardArtwork.png CardSystemStatus.png CardWindowLayout.png CardNearbyTransferV2.png CardFileActionsV3.png GuideCapture.png GuideSwitcher.png GuidePrompts.png SettingsCaptureBoard.png SettingsSwitcherBoard.png SettingsPromptsBoard.png SettingsLayoutBoard.png SettingsMenuBarBoard.png SettingsFileActionsBoard.png; do
+for asset in HiddenBar-LICENSE.txt SketchFont.ttf SketchFont-OFL.txt SketchPaper.png CardArtwork.png CardSystemStatus.png CardWindowLayout.png CardNearbyTransferV2.png CardFileActionsV3.png GuideCapture.png GuideCaptureActions.png GuideSwitcher.png GuidePrompts.png SettingsCaptureBoard.png SettingsSwitcherBoard.png SettingsPromptsBoard.png SettingsLayoutBoard.png SettingsMenuBarBoard.png SettingsFileActionsBoard.png; do
     cp "$root_dir/Resources/$asset" "$app/Contents/Resources/$asset"
 done
 for language in en zh-Hans; do

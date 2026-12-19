@@ -471,7 +471,31 @@ try require(layoutBoard.bounds.contains(error.frame),"shortcut conflict explanat
                     }
                 }
                 let shortcutRows=board.subviews.compactMap { $0 as? ShortcutSettingsRow }
+                func verifyCaptureActions() throws {
+                    guard #available(macOS 14, *) else { return }
+                    let hints = board.subviews.compactMap { $0 as? CaptureActionGuide }
+                    try require(hints.map(\.action) == [.scroll, .qr], "One guide each for scroll and QR")
+                    let sheet = IllustratedSettingChoice.artwork("GuideCaptureActions")
+                    try require(sheet != nil && sheet!.size.width == 2 * sheet!.size.height, "Bundled bilingual action artwork")
+                    let pinGuide = board.subviews.compactMap { $0 as? CapturePinShortcutGuide }.first!
+                    let ocr = board.subviews.compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "capture-recognition-shortcut" }!
+                    for hint in hints {
+                        try require(!hint.isHidden && board.bounds.contains(hint.frame) && hint.toolTip?.isEmpty == false,
+                                    "Each action stays in its column with a localized explanation")
+                        let label = hint.caption
+                        try require(hint.bounds.contains(label.frame) && label.intrinsicContentSize.width <= label.frame.width + 1,
+                                    "Full action label must fit at every width: " + label.stringValue)
+                        try require(!hint.frame.intersects(pinGuide.frame) && !hint.frame.intersects(ocr.frame),
+                                    "New hints must not overlap pin keys or the OCR shortcut")
+                        for row in shortcutRows {
+                            try require(!row.frame.intersects(hint.frame), "Action artwork cannot cover a shortcut")
+                        }
+                    }
+                    try require(ocr.intrinsicContentSize.width <= ocr.frame.width + 1, "OCR hint must remain fully visible")
+                    try require(!hints[0].frame.intersects(hints[1].frame), "The two actions always have separate space")
+                }
                 if kind == "capture" {
+                    try verifyCaptureActions()
                     try require(board.usesBackdrop,"capture backdrop resource loaded")
                     let guide=board.subviews.compactMap { $0 as? CapturePinShortcutGuide }.first!
                     try require(!guide.isHidden && guide.usesBackdrop && board.bounds.contains(guide.frame),"Four-key pin guide is visible in the existing pin column")
@@ -541,9 +565,10 @@ try require(layoutBoard.bounds.contains(error.frame),"shortcut conflict explanat
                             try require(error.isHidden,"capture accepted shortcut clears conflict")
                         }
                     }
-                    for width: CGFloat in [740, 739, 312] {
+                    for width: CGFloat in [740, 739, 312, 912] {
                         rootWidth.constant = width; root.frame.size.width = width; root.needsLayout = true; root.layoutSubtreeIfNeeded()
                         root.frame.size.height = root.fittingSize.height; root.layoutSubtreeIfNeeded(); board.layoutSubtreeIfNeeded()
+                        try verifyCaptureActions()
                         let card = board.subviews.compactMap { $0 as? CaptureShelfSettingsCard }.first!
                         try require(board.bounds.contains(card.frame) && card.frame.maxY <= settings.frame.minY, "Shelf never overlaps footer at responsive layout boundaries")
                         try require(card.subviews.allSatisfy { card.bounds.contains($0.frame) }, "Shelf title, help and recorder fit at every supported width")

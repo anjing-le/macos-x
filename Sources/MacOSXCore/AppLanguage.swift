@@ -473,8 +473,8 @@ public enum AppLanguage {
         "收纳当前选区、选中的贴图或剪贴板图片；顶部悬停查看。左右键选择，⌘C 复制，⌘⌫ 删除，Esc 收起。": "Add the current selection, selected pinned image or clipboard image to the shelf. Hover at the top to view. Arrows select, ⌘C copies, ⌘⌫ removes, Esc hides.",
         "截图晾衣杆：将图片收纳到屏幕顶部": "Image shelf: keep images at the top of the display",
         "晾衣杆收纳快捷键": "Image shelf shortcut",
-        "⌘T 提取文字": "⌘T Extract Text",
-        "框选后 Enter 开始录屏": "Select an area, then Enter to record",
+        "⌘T 提取文字": "⌘T Copy Text",
+        "框选后 Enter 开始录屏": "Select an area · Enter to record",
         "截图 · 指向窗口吸附": "Capture · Point at a window to snap",
         "贴图 · 白光边缘": "Pin · Glow border",
         "录屏 · 框选后 Enter": "Record · Select, then Enter",
@@ -798,7 +798,7 @@ public enum AppLanguage {
         "请先结束录屏。": "Stop recording first.",
         "请在同一屏幕内框选较大的滚动区域。": "Select a larger area on a single display.",
         "选区过大，请缩小范围。": "Select a smaller area.",
-        "滚动长截图": "Scrolling Screenshot",
+        "滚动长截图": "Scroll Capture",
         "已有标注，请重新框选后再滚动截图。": "Start a new selection without annotations.",
         "识别二维码": "Read QR Code",
         "已停止滚动截图，可复制已有部分": "Stopped. Copy what you captured.",
@@ -809,5 +809,8 @@ public enum AppLanguage {
         "截图中断，可复制已有部分": "Interrupted. Copy what you captured.",
         "无法截图，请检查录屏权限": "Check screen recording access.",
         "无法开始滚动截图，请重试": "Cannot start capture. Try again.",
+        "右键识别二维码": "Right-click QR",
+        "框选后点工具栏的向下箭头，在选区内缓慢向下滚动。": "Select an area, click the down arrow in the toolbar, then scroll down slowly inside the selection.",
+        "右键点击贴图，选择“识别二维码”，再点复制。": "Right-click a pinned image, choose Read QR Code, then click Copy.",
     ]
 }
