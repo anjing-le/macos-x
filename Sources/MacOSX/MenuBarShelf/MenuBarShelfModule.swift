@@ -80,7 +80,7 @@ import MenuBarVisibilityBridge
     func makeDashboard() -> NSView {
         if native {
             let view = MenuBarNativeShelfDashboard(); nativeDashboard = view
-            view.onRead = { [weak self] in self?.shelf?.collectLeftOfApple() }
+            view.onRead = { [weak self] in self?.shelf?.retryConcealment() }
             view.onAccess = { [weak self] in self?.shelf?.requestAccess() }
             refresh(); return view
         }

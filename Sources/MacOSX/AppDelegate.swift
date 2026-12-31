@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         menuBar.onCancelFileActions = { [weak self] in self?.modules.cancelFileAction() }
         menuBar.onRevealFileActions = { [weak self] in self?.modules.revealFileActionResult() }
         modules.menuBarAnchor = { [weak self] in self?.menuBar.screenFrame }
+        modules.repairMenuBarApple = { [weak self] in self?.menuBar.repairApple() ?? false }
         modules.onNearbyOpen = { [weak self] in self?.client?.window?.orderOut(nil) }
         modules.onNearbySettings = { [weak self] in
             self?.showClient(); self?.client?.showSettings(.nearbyTransfer)

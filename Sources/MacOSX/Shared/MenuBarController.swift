@@ -55,7 +55,23 @@ import os
     }
     func start() {
         guard item == nil else { return }
+        installItem()
+    }
+    func repairApple() -> Bool {
+        guard let item, !menuIsOpen, NSEvent.pressedMouseButtons == 0 else { return false }
+        let name = item.autosaveName
+        hoverView?.onHover = nil
+        hoverView = nil
+        NSStatusBar.system.removeStatusItem(item)
+        self.item = nil
+        installItem(autosaveName: name)
+        return self.item?.button != nil
+    }
+    private func installItem(autosaveName: String? = nil) {
         let item = NSStatusBar.system.statusItem(withLength: 30)
+        if let autosaveName, !autosaveName.isEmpty, item.autosaveName != autosaveName {
+            item.autosaveName = autosaveName
+        }
         self.item = item
         guard let button = item.button else { return }
         button.imageScaling = .scaleProportionallyDown

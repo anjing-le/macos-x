@@ -28,6 +28,7 @@ final class ModuleCoordinator {
     func cancelFileAction() { fileActions?.cancelCurrent() }
     func revealFileActionResult() { fileActions?.revealResult() }
     var menuBarAnchor: (() -> CGRect?)?
+    var repairMenuBarApple: (() -> Bool)?
     var menuBarCoveredEvent: ((NSEvent) -> Void)?
     func menuBarHover(_ frame: CGRect, inside: Bool) {
         if nearbyTransfer?.isDrawerVisible == true {
@@ -129,6 +130,14 @@ final class ModuleCoordinator {
             if menuBarShelf == nil {
                 menuBarShelf = MenuBarShelfModule(defaults: defaults)
                 menuBarShelf?.anchorProvider = { [weak self] in self?.menuBarAnchor?() }
+                menuBarShelf?.configureShelf = { [weak self] shelf in
+                    shelf.repairApple = { [weak self] in
+                        guard let self, !self.terminating, self.nearbyTransfer?.isDrawerVisible != true,
+                              self.capture?.isRecording != true,
+                              !self.finishingCaptures.values.contains(where: { $0.isRecording }) else { return false }
+                        return self.repairMenuBarApple?() ?? false
+                    }
+                }
                 menuBarShelf?.onAppleEvent = { [weak self] in self?.menuBarCoveredEvent?($0) }
                 menuBarShelf?.onStatusChange = { [weak self] in self?.onStateChanged?(.menuBarShelf) }
             }

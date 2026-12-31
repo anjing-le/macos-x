@@ -37,6 +37,10 @@ struct NativeMenuBarChoice {
     private let logger = Logger(subsystem: "cc.anjing.macos-x", category: "menu-bar-concealment")
     private var concealmentToken: MenuBarReadToken?
     private var appliedPlan: MenuBarConcealmentPlan?
+    var repairApple: (() -> Bool)?
+    private var repairBars: [CGRect]?
+    private var lastRepair: TimeInterval?
+    private var preRepairRight = Set<String>()
     private var awaitingRecoveryVisit = false
     private var startupRetriesRemaining = 0
     var startupRetryLimit = 1
@@ -57,6 +61,7 @@ struct NativeMenuBarChoice {
     private var interactionToken: MenuBarReadToken?
     private var menuWatch: MenuBarMenuWatch?
     private var interactionOwner: pid_t?
+    private var interactionOwnerPending = false
     private var outsideReading = false
     private var ownMenuDepth = 0
     private var applications: [NativeMenuBarApplication] = []
@@ -119,6 +124,7 @@ struct NativeMenuBarChoice {
 
     func start() {
         guard !active else { return }
+        repairBars = nil; lastRepair = nil; preRepairRight.removeAll()
         active = true; issue = nil; awaitingRecoveryVisit = false; applications = runningApplications()
         startupRetriesRemaining = startupRetryLimit
         if environmentEnabled {
@@ -182,6 +188,11 @@ struct NativeMenuBarChoice {
     func collapse() {
         guard active else { return }
         wantsCollapsed = true; awaitingRecoveryVisit = false; cancelInteraction(); collapseWhenSafe()
+    }
+    func retryConcealment() {
+        guard active, !busy, !reading, ownMenuDepth == 0 else { return }
+        repairBars = nil; lastRepair = nil
+        collapse()
     }
     func toggle() {
         guard active else { return }
@@ -251,6 +262,21 @@ struct NativeMenuBarChoice {
             guard let self, self.active, self.transition == expected, !token.isCancelled else { return }
             guard let plan else { self.failConcealment(AppLanguage.text("未确认全部菜单栏位置，原生图标保持显示。请重试。"),retryStartup:true); return }
             self.startupRetriesRemaining = 0
+            if !plan.missingAppleBars.isEmpty {
+                self.recoverMissingApple(plan)
+                return
+            }
+            // Re-registering can reflow the entire bar. A disappearing display
+            // or a previously right-side owner crossing the new boundary is
+            // not evidence of a user's Command-drag.
+            guard self.repairBars?.allSatisfy({ bar in plan.apples.contains { $0.surface == bar } }) != false,
+                  plan.families.values.allSatisfy({ $0.aliases.isDisjoint(with: self.preRepairRight) }) else {
+                self.logger.error("status item recovery changed the display set or protected side")
+                self.failConcealment(AppLanguage.text("未确认全部菜单栏位置，原生图标保持显示。请重试。"))
+                return
+            }
+            if self.repairBars != nil { self.logger.notice("status item restored across \(plan.apples.count) bars") }
+            self.repairBars = nil; self.preRepairRight.removeAll()
             // The restriction applies globally. A right-side icon on ANY
             // display protects its entire app/helper family, including stale
             // membership restored at launch or a missed Command-drag event.
@@ -294,6 +320,30 @@ struct NativeMenuBarChoice {
                                      applications: applications, token: token, completion: receive)
         }
     }
+    private func recoverMissingApple(_ plan: MenuBarConcealmentPlan) {
+        let wasRestricted = restriction != nil
+        expose()
+        // A held restriction may itself be the cause. Recheck expanded before
+        // touching the status item, and never re-register under the pointer.
+        guard !wasRestricted, !overBar, !interactionHeld, ownMenuDepth == 0,
+              commandDragStart == nil, pressedButtons() == 0 else {
+            scheduleCollapse(); changed(); return
+        }
+        logger.notice("status item missing on \(plan.missingAppleBars.count) bars, present on \(plan.apples.count)")
+        // Status-item registration can itself coincide with a burst of screen
+        // notifications. Don't keep removing the item during that burst.
+        let now = ProcessInfo.processInfo.systemUptime
+        guard repairBars == nil, lastRepair.map({ now - $0 >= 15 }) ?? true, repairApple?() == true else {
+            failConcealment(AppLanguage.text("未确认苹果位置，原生图标保持显示；请重试。"))
+            return
+        }
+        lastRepair = now
+        repairBars = plan.apples.map(\.surface) + plan.missingAppleBars
+        preRepairRight.formUnion(plan.rightAliases)
+        // Reuse the cancellable leave timer and a completely new preflight.
+        // A still-missing copy parks recovery until retry or a display change.
+        scheduleCollapse(); changed()
+    }
     private func failConcealment(_ message: String, retryStartup: Bool = false) {
         // Suspend this attempt, not the user intent. Retry only after a fresh
         // bar visit/environment event, never on repeated outside movement.
@@ -322,7 +372,7 @@ struct NativeMenuBarChoice {
         if activity == .down { postDropPoint = nil }
         if inBar(point) {
             expandTemporarily()
-            if activity == .down, !(appleFrame()?.contains(point) ?? false) { beginInteraction(at: point) }
+            if activity == .down, inNativeBar(point), !(appleFrame()?.contains(point) ?? false) { beginInteraction(at: point) }
             return
         }
         switch activity {
@@ -335,13 +385,18 @@ struct NativeMenuBarChoice {
         case .moved: scheduleCollapse()
         }
     }
+    // The lower 16 points are for early reveal only. Window title bars can occupy that strip.
+    private func inNativeBar(_ point: CGPoint) -> Bool {
+        (cachedBands ?? menuBands()).contains { $0.contains(point) && point.y >= $0.minY + 16 }
+    }
     private func beginInteraction(at clickedPoint: CGPoint) {
         cancelInteraction(); interactionHeld = true; cancelDismissal()
+        interactionOwnerPending = true
         let token = MenuBarReadToken(); interactionToken = token
         let expected = interactionGeneration
         let receive: (pid_t?) -> Void = { [weak self] pid in
             guard let self, self.active, self.interactionGeneration == expected, !token.isCancelled else { return }
-            self.interactionOwner = pid
+            self.interactionOwner = pid; self.interactionOwnerPending = false
         }
         if let beginInteractionOverride { beginInteractionOverride(token, receive); return }
         let point = quartzPoint(clickedPoint)
@@ -356,13 +411,15 @@ struct NativeMenuBarChoice {
         }
     }
     private func checkOutsideInteraction(at clickedPoint: CGPoint) {
-        guard !outsideReading, let token = interactionToken, let owner = interactionOwner else { return }
+        // A completed probe may have no owner on a mirrored menu bar. In that case
+        // a confirmed standard window can end the interaction, but never a timeout.
+        guard !interactionOwnerPending, !outsideReading, let token = interactionToken else { return }
         outsideReading = true
         let expected = interactionGeneration
         let receive: (pid_t?) -> Void = { [weak self] pid in
             guard let self, self.active, self.interactionGeneration == expected, !token.isCancelled else { return }
             self.outsideReading = false
-            guard let pid, pid != owner, !self.applications.contains(where: {
+            guard let pid, pid != self.interactionOwner, !self.applications.contains(where: {
                       $0.pid == pid && MenuBarSections.systemOwners.contains($0.bundle)
                   }) else { return }
             self.cancelInteraction(); self.scheduleCollapse()
@@ -374,7 +431,8 @@ struct NativeMenuBarChoice {
         CGPoint(x: point.x, y: screenTop - point.y)
     }
     private func cancelInteraction() {
-        interactionGeneration &+= 1; interactionHeld = false; interactionOwner = nil; outsideReading = false
+        interactionGeneration &+= 1; interactionHeld = false; interactionOwner = nil
+        interactionOwnerPending = false; outsideReading = false
         interactionToken?.cancel(); interactionToken = nil; menuWatch?.cancel(); menuWatch = nil
     }
     private func updateMonitors() {
@@ -412,7 +470,7 @@ struct NativeMenuBarChoice {
         default: activity = .moved
         }
         let point = event.cgEvent.map { CGPoint(x: $0.location.x, y: screenTop - $0.location.y) } ?? pointer()
-        if activity == .moved, type != .leftMouseDragged, order.isEmpty,
+        if activity == .moved, type != .leftMouseDragged, order.isEmpty, !wantsCollapsed,
            commandDragStart == nil, !(command && inBar(point)) { return }
         let ownWindow = activity == .up && event.window.map { $0.styleMask.contains(.titled) && $0.level == .normal } == true
         let expected = inputGeneration
@@ -447,6 +505,7 @@ struct NativeMenuBarChoice {
         if inputEnabled { cachedBands = menuBands(); screenTop = NSScreen.screens.first?.frame.maxY ?? 0 }
         cancelReading()
         if reset {
+            repairBars = nil
             inputGeneration &+= 1; pendingMove = nil; moveQueued = false
             ownMenuDepth = 0; commandDragStart = nil; postDropPoint = nil; cancelInteraction(); expose()
         }
@@ -502,7 +561,7 @@ struct NativeMenuBarChoice {
     /// Return value controls our bookkeeping, never native event delivery.
     @discardableResult func observeCommandDrag(_ phase: CommandDragPhase, at point: CGPoint, command: Bool) -> Bool {
         guard active else { return false }
-        let actualBar = (cachedBands ?? menuBands()).contains { CGRect(x: $0.minX, y: $0.minY + 16, width: $0.width, height: max(1, $0.height - 16)).contains(point) }
+        let actualBar = inNativeBar(point)
         switch phase {
         case .began:
             guard command, actualBar else { return false }
@@ -565,6 +624,7 @@ struct NativeMenuBarChoice {
                 self.issue = AppLanguage.text("未读到稳定位置，原生图标保持显示；请重试。"); self.changed(); return
             }
             self.order = next; self.defaults.set(next, forKey: "menuBarShelf.drawerBundles.v1")
+            if dropPoint != nil { self.preRepairRight.removeAll() }
             self.entries = layout.entries; self.wantsCollapsed = true; self.awaitingRecoveryVisit = false
             self.postDropPoint = dropPoint; self.issue = nil
             self.updateMonitors(); self.collapseWhenSafe(); self.changed()

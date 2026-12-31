@@ -6,8 +6,8 @@ configuration=release
 compat=false
 unset MX_COMPATIBILITY_ARCH
 output_dir="$root_dir/dist"
-version=0.0.177
-build_number=179
+version=0.0.178
+build_number=180
 sign_identity="${MACOSX_SIGN_IDENTITY:-}"
 sign_keychain="${MACOSX_SIGN_KEYCHAIN:-}"
 local_signing=false
@@ -18,7 +18,7 @@ feed_url="${MACOSX_FEED_URL:-}"
 usage() {
     cat <<'USAGE'
 Usage: scripts/build.sh [--compat] [--disable-updates] [--configuration debug|release]
-       [--version 0.0.177] [--build-number 179] [--output-dir path]
+       [--version 0.0.178] [--build-number 180] [--output-dir path]
        [--sign-identity pinned-certificate-SHA1 | "Apple Development: ..." | "Developer ID Application: ..."]
        [--sign-keychain path] [--arch arm64|x86_64]
 Default: host architecture, OTA enabled; an explicit certificate identity is required.

@@ -146,6 +146,83 @@ extension MenuBarNativeShelf {
         let withoutApple = MenuBarContainerSnapshot(entries:expanded.entries+[container(101,3600,second:true)],complete:true)
         try check(concealment(withoutApple)?.hidden.isEmpty == true, "Another bar without a confirmed apple is protected rather than classified by a foreign boundary")
         try check(concealment(withoutApple)?.rightAliases.contains(a) == false, "Unconfirmed bar geometry cannot erase saved membership as if it were a confirmed right-side move")
+        // Built-in display plus two external bars, one above and one below.
+        // The upper bar lost the apple entirely: the two neighbours touch.
+        let lower = CGRect(x:1986,y:982,width:1536,height:30)
+        func bottom(_ pid:pid_t, _ x:CGFloat) -> MenuBarContainer {
+            .init(pid:pid,frame:CGRect(x:x,y:982,width:24,height:30),surface:lower,surfaceID:3)
+        }
+        let base = expanded.entries + [bottom(101,3099),bottom(ownPID,3123),bottom(102,3147)]
+        let absent = MenuBarContainerSnapshot(entries:base + [container(101,3727,second:true),container(102,3751,second:true)],complete:true)
+        let restored = MenuBarContainerSnapshot(entries:absent.entries.dropLast() + [container(ownPID,3751,second:true),container(102,3775,second:true)],complete:true)
+        let missingPlan = concealment(absent)!, restoredPlan = concealment(restored)!
+        try check(missingPlan.apples.count == 2 && missingPlan.missingAppleBars == [bar2] && missingPlan.hidden.isEmpty,
+                  "A lost external status item is distinct from an empty left side")
+        try check(restoredPlan.apples.count == 3 && restoredPlan.hidden == [a] && restoredPlan.allowing.contains(b),
+                  "Only the left family is collected after all three bars recover")
+        try check(!MenuBarConcealmentGuard.preserves(restoredPlan,snapshot:absent),
+                  "Losing just one copy of the apple fails postflight even if every right-side app remains")
+        let none = MenuBarContainerSnapshot(entries:absent.entries.filter { $0.pid != ownPID },complete:true)
+        try check(concealment(none)?.missingAppleBars.count == 3 && concealment(none)?.hidden.isEmpty == true,
+                  "All copies missing is recoverable but never a valid restriction")
+        try check(concealment(.init(entries:restored.entries+[bottom(ownPID,3199)],complete:true)) == nil,
+                  "An ambiguous recording item cannot trigger repair")
+        do {
+            let bridge = TestVisibility(), shelf = setup(bridge,saved:[a,b])
+            var reads = 0, repairs = 0
+            shelf.repairApple = { repairs += 1; return true }
+            shelf.concealmentReadOverride = { _,_,_,done in
+                reads += 1; done(reads == 1 ? missingPlan : restoredPlan)
+            }
+            shelf.start()
+            try check(repairs == 1 && bridge.lists.isEmpty && shelf.order == [a,b], "Registration neither writes membership nor applies an old plan")
+            await pause()
+            try check(reads == 2 && repairs == 1 && shelf.hidden && shelf.order == [a] && bridge.lists.first?.contains(b) == true,
+                      "Only a fresh full preflight may resume normal concealment")
+            shelf.stop()
+        }
+        do {
+            let bridge = TestVisibility(), shelf = setup(bridge)
+            var repairs = 0, reads = 0
+            shelf.repairApple = { repairs += 1; return true }
+            shelf.concealmentReadOverride = { _,_,_,done in reads += 1; done(missingPlan) }
+            shelf.start(); await pause()
+            shelf.applicationActivated(); await pause()
+            try check(repairs == 1 && reads == 3 && shelf.issue != nil && !shelf.hasDismissal && bridge.lists.isEmpty,
+                      "Persistent missing copies cannot restart registration through focus changes")
+            shelf.environmentChanged(reset:true); await pause()
+            try check(repairs == 1 && reads == 4, "A screen notification burst must not repeatedly register the button")
+            shelf.retryConcealment(); shelf.stop(); await pause()
+            try check(repairs == 2 && reads == 5 && !shelf.hasDismissal, "Explicit retry is bounded and stopping cancels the pending recheck")
+        }
+        do {
+            let bridge = TestVisibility(), shelf = setup(bridge)
+            var sample = restoredPlan, repairs = 0
+            shelf.repairApple = { repairs += 1; return true }
+            shelf.concealmentReadOverride = { _,_,_,done in done(sample) }
+            shelf.start()
+            sample = missingPlan; shelf.environmentChanged()
+            try check(!shelf.hidden && bridge.handles.first?.invalidations == 1 && repairs == 0, "A restricted layout must expand before considering registration")
+            sample = restoredPlan; await pause()
+            try check(shelf.hidden && repairs == 0 && bridge.lists.count == 2, "Transient disappearance needs no re-registration when release restores the item")
+            shelf.stop()
+        }
+        do {
+            let bridge = TestVisibility(), shelf = setup(bridge)
+            var sample = missingPlan
+            shelf.repairApple = { sample = guarded; return true }
+            shelf.concealmentReadOverride = { _,_,_,done in done(sample) }
+            shelf.start(); await pause()
+            try check(shelf.issue != nil && bridge.lists.isEmpty, "Dropping missing surfaces during reflow cannot certify recovery")
+            sample = .init(families:[b:.init(aliases:[b],pids:[102])],allowing:[a],rightAliases:[a],
+                           protected:[],apples:restoredPlan.apples)
+            shelf.applicationActivated(); await pause()
+            try check(shelf.issue != nil && bridge.lists.isEmpty, "Re-registration cannot collect a previously right-side owner")
+            sample = restoredPlan
+            shelf.applicationActivated(); await pause()
+            try check(shelf.hidden && bridge.lists.count == 1, "Restoring the original side unblocks a fresh discovery")
+            shelf.stop()
+        }
         var resized = expanded
         resized = .init(entries:[container(ownPID,750),.init(pid:101,frame:CGRect(x:620,y:0,width:100,height:24),surface:bar1,surfaceID:1),container(102,850)],complete:true)
         func stable(_ second:MenuBarContainerSnapshot) -> MenuBarConcealmentPlan? {
@@ -551,6 +628,56 @@ extension MenuBarNativeShelf {
             try check(shelf.hidden && !shelf.interactionHeld, "A confirmed outside app interaction allows delayed collapse")
             shelf.stop()
             try check(!shelf.hidden && !shelf.hasInputMonitor && !shelf.hasDismissal, "Disable releases native visibility and observations")
+        }
+        do {
+            let shelf = setup(TestVisibility())
+            shelf.start()
+            shelf.observe(.down, at: CGPoint(x: -100, y: -95))
+            try check(!shelf.hidden && !shelf.interactionHeld, "The secondary display's reveal margin does not lock a title-bar click")
+            shelf.observe(.up); await pause()
+            try check(shelf.hidden, "Leaving the reveal margin allows normal collapse")
+            shelf.stop()
+        }
+        do {
+            let shelf = setup(TestVisibility()), bar = CGPoint(x: -100, y: -75)
+            var owners: [(pid_t?) -> Void] = [], windows: [(pid_t?) -> Void] = []
+            shelf.beginInteractionOverride = { _, done in owners.append(done) }
+            shelf.outsideInteractionOverride = { _, done in windows.append(done) }
+            shelf.start()
+            shelf.observe(.down, at: bar); shelf.observe(.down, at: bar)
+            try check(owners.count == 2, "Each real secondary menu click starts its own probe")
+            owners[0](nil); shelf.observe(.up); await pause()
+            try check(windows.isEmpty && shelf.interactionHeld, "A stale result cannot release the current pending menu owner probe")
+            owners[1](nil); shelf.observe(.up)
+            try check(windows.count == 1, "An unresolved menu owner still permits checking a later outside click")
+            windows[0](nil); shelf.observe(.moved); await pause()
+            try check(shelf.interactionHeld && !shelf.hasDismissal, "Unknown outside clicks and elapsed time never dismiss a possible popup")
+            shelf.observe(.up); shelf.observe(.down, at: bar)
+            try check(windows.count == 2 && owners.count == 3, "A new menu can be opened while an outside click is being checked")
+            windows[1](102)
+            try check(shelf.interactionHeld, "An old window confirmation cannot close a newer menu")
+            owners[2](nil); shelf.observe(.up)
+            try check(windows.count == 3, "The new menu independently checks the next outside click")
+            windows[2](102); await pause()
+            try check(!shelf.interactionHeld && shelf.hidden, "A confirmed external standard window releases an unresolved menu owner")
+            shelf.stop()
+        }
+        do {
+            let shelf = setup(TestVisibility(), saved: []), normal = shelf.concealmentReadOverride!
+            var reads = 0
+            shelf.concealmentReadOverride = { _, previous, token, done in
+                reads += 1
+                normal(reads == 1 ? [] : [a], previous, token, done)
+            }
+            shelf.start()
+            shelf.fixtureEvent(.mouseMoved, at: shelf.pointer()); await pause()
+            try check(reads == 1 && shelf.order.isEmpty, "An empty inventory does not trigger background scans on desktop movement")
+            shelf.pointer = { CGPoint(x: -100, y: -75) }
+            shelf.fixtureEvent(.mouseMoved, at: shelf.pointer()); await pause()
+            shelf.pointer = { CGPoint(x: 100, y: 100) }
+            shelf.fixtureEvent(.mouseMoved, at: shelf.pointer()); await pause()
+            try check(reads == 2 && shelf.hidden && shelf.order == [a], "Visiting and leaving another bar rediscovers left items even from an empty order")
+            shelf.stop()
         }
         do {
             let bridge = TestVisibility(), shelf = setup(bridge)

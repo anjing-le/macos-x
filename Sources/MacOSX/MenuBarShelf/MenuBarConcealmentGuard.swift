@@ -19,6 +19,10 @@ struct MenuBarConcealmentPlan {
     let allowing: Set<String>
     let rightAliases: Set<String>
     let protected: [MenuBarProtectedOwner]
+    // AppKit exposes a single status button, while MenuBarAgent hosts it on
+    // each display separately. A missing copy is a recovery result only.
+    var apples: [MenuBarProtectedOwner] = []
+    var missingAppleBars: [CGRect] = []
     // Only these owners were actually hit-testable before the transition.
     // AXChildren also contains overflow/hidden logical nodes.
     var renderedProtected: [MenuBarProtectedOwner] = []
@@ -51,17 +55,22 @@ final class MenuBarConcealmentGuard {
         var right = Set<String>(), protectedAliases = MenuBarSections.systemOwners
         var allAliases = runningBundles.union(MenuBarSections.systemOwners)
         var identified: [(MenuBarContainer, MenuBarOwnerIdentity)] = []
-        var foundApple = false
+        var apples: [MenuBarProtectedOwner] = [], missing: [CGRect] = []
         for items in bars.values {
             var anchors: [MenuBarContainer] = []
             for item in items where item.pid == own && !anchors.contains(where: { $0.frame == item.frame }) { anchors.append(item) }
-            if anchors.count > 1, let expectedApple {
+            if anchors.count > 1 {
+                guard let expectedApple else { return nil }
                 let center = CGPoint(x: expectedApple.midX, y: expectedApple.midY)
                 anchors = anchors.filter { $0.frame.contains(center) }
+                // A recording control can share our PID. Never treat ambiguous
+                // controls as an absent status item and re-register it.
+                guard anchors.count == 1 else { return nil }
             }
-            guard anchors.count <= 1 else { return nil }
+            guard let surface = items.first?.surface else { return nil }
             let apple = anchors.first?.frame
-            if apple != nil { foundApple = true }
+            if apple != nil { apples.append(.init(pid: own, surface: surface)) }
+            else { missing.append(surface) }
             // A bar with no confirmed apple is protected in its entirety.
             for item in items where item.pid != own {
                 guard let identity = identities[item.pid], !identity.bundle.isEmpty,
@@ -100,15 +109,18 @@ final class MenuBarConcealmentGuard {
                 }
             }
         }
-        guard foundApple else { return nil }
         if let ownIdentity = identities[own] { allAliases.formUnion(ownIdentity.aliases); protectedAliases.formUnion(ownIdentity.aliases) }
+        // Never return a usable restriction while a surface lacks a boundary,
+        // even if the apps on different displays happen to be disjoint.
+        if !missing.isEmpty { families.removeAll() }
         families = families.filter { $0.value.aliases.isDisjoint(with: protectedAliases) }
         let hiddenAliases = Set(families.values.flatMap { $0.aliases })
         let protected = identified.compactMap { item, identity -> MenuBarProtectedOwner? in
             guard identity.aliases.isDisjoint(with: hiddenAliases), let surface = item.surface else { return nil }
             return .init(pid: item.pid, surface: surface)
         }
-        return .init(families: families, allowing: allAliases.subtracting(hiddenAliases), rightAliases: right, protected: protected)
+        return .init(families: families, allowing: allAliases.subtracting(hiddenAliases), rightAliases: right,
+                     protected: protected, apples: apples, missingAppleBars: missing)
     }
 
     private static func matches(_ item: MenuBarContainer, _ before: MenuBarProtectedOwner) -> Bool {
@@ -128,7 +140,9 @@ final class MenuBarConcealmentGuard {
 
     static func preserves(_ plan: MenuBarConcealmentPlan, snapshot: MenuBarContainerSnapshot,
                           hitOwner: ((MenuBarContainer) -> pid_t?)? = nil) -> Bool {
-        guard snapshot.complete else { return false }
+        guard snapshot.complete, plan.missingAppleBars.isEmpty,
+              plan.apples.allSatisfy({ apple in snapshot.entries.contains { matches($0, apple) } })
+        else { return false }
         // Concealment does not promise to remove the app's logical AX nodes.
         // Their continued existence is not evidence that an icon is visible.
         guard plan.protected.allSatisfy({ before in
@@ -193,6 +207,8 @@ final class MenuBarConcealmentGuard {
         }
         // Traffic labels may change width without changing safe ownership.
         guard a.hidden == b.hidden, a.allowing == b.allowing, a.rightAliases == b.rightAliases,
+              a.apples.map({ NSStringFromRect($0.surface) }).sorted() == b.apples.map({ NSStringFromRect($0.surface) }).sorted(),
+              a.missingAppleBars.map(NSStringFromRect).sorted() == b.missingAppleBars.map(NSStringFromRect).sorted(),
               protection(a) == protection(b) else { return nil }
         return b
     }
@@ -210,14 +226,23 @@ final class MenuBarConcealmentGuard {
                 let currentLive = owners.removingExited(from:current), priorLive = owners.removingExited(from:prior)
                 if let pending = Self.stablePlan(first:priorLive,second:currentLive,own:own,expectedApple:apple,
                     identities:owners.identities,runningBundles:Set(applications.map(\.bundle)),desired:desired,previous:previous) {
-                    let hit = self.hitReader(currentLive,token:token,deadline:ProcessInfo.processInfo.systemUptime+0.4)
-                    let plan = Self.confirmingRenderedProtection(pending,snapshot:currentLive,hitOwner:hit)
-                    DispatchQueue.main.async { if !token.isCancelled { completion(plan) } }
-                    return
+                    if pending.missingAppleBars.isEmpty {
+                        let hit = self.hitReader(currentLive,token:token,deadline:ProcessInfo.processInfo.systemUptime+0.4)
+                        let plan = Self.confirmingRenderedProtection(pending,snapshot:currentLive,hitOwner:hit)
+                        DispatchQueue.main.async { if !token.isCancelled { completion(plan) } }
+                        return
+                    }
+                    // Allow the compositor to finish rebuilding after a hotplug.
+                    // Require a stable pair at the end of the normal retry budget.
+                    if attempt == 3 {
+                        DispatchQueue.main.async { if !token.isCancelled { completion(pending) } }
+                        return
+                    }
                 }
             }
             guard attempt < 3, ProcessInfo.processInfo.systemUptime+0.12 < deadline else {
-                self.logger.error("preflight incomplete: attempt=\(attempt+1) complete=\(current.complete) entries=\(current.entries.count) identities=\(owners != nil)")
+                let anchors = current.entries.filter { $0.pid == own }.count
+                self.logger.error("preflight incomplete: attempt=\(attempt+1) complete=\(current.complete) entries=\(current.entries.count) identities=\(owners != nil) own_items=\(anchors)")
                 DispatchQueue.main.async { if !token.isCancelled { completion(nil) } }; return
             }
             self.queue.asyncAfter(deadline:.now()+0.12) { sample(current,attempt:attempt+1) }
