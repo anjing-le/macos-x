@@ -113,7 +113,7 @@ import AppKit
     }
     func beginPendingRecognitionFixture() {
         toolbarVisible = false
-        recognition = VNRecognizeTextRequest(); recognitionButton.isEnabled = false
+        recognition = CaptureTextRecognition.Job(); recognitionButton.isEnabled = false
         showStatus(AppLanguage.text("正在提取文字…"))
     }
     var recognitionWasCancelled: Bool { recognition == nil && recognitionButton.isEnabled && status.isHidden && status.stringValue.isEmpty }
@@ -516,7 +516,7 @@ import AppKit
         for ocr in [true,false] {
             let queue = DispatchQueue(label: "pin-newer-clipboard")
             let gate = DispatchSemaphore(value: 0)
-            let pin = PinEntry(image: source,frame: frame,queue: queue,clipboard: board,textRecognizer: { _,_ in "late" })
+            let pin = PinEntry(image: source,frame: frame,queue: queue,clipboard: board,textRecognizer: { _ in "late" })
             defer { pin.dispose() }
             queue.async { _ = gate.wait(timeout: .now()+4) }
             if ocr { pin.copyRecognizedText() } else { pin.copyImage() }
@@ -533,7 +533,7 @@ import AppKit
             for keyboard in [false,true] {
                 let queue=DispatchQueue(label:"pin-ocr-fixture"),gate=DispatchSemaphore(value:0)
                 queue.async { _=gate.wait(timeout:.now()+4) }
-                let pin=PinEntry(image:source,frame:frame,queue:queue,clipboard:board,textRecognizer:{ image,_ in
+                let pin=PinEntry(image:source,frame:frame,queue:queue,clipboard:board,textRecognizer:{ image in
                     let sample=CapturePixelSampler(image:image)!
                     let pixels=(0..<image.height).flatMap { y in (0..<image.width).map { x in Int(sample.sample(x:x,y:y)!.red)/30 } }
                     precondition(image.width==2 && image.height==3 && pixels == [4,1,5,2,6,3],"OCR sees the full transformed image rather than a thumbnail or unrotated source")
@@ -557,7 +557,7 @@ import AppKit
                 gate.signal()
                 let deadline=Date().addingTimeInterval(4)
                 while pin.recognition != nil && Date()<deadline { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
-                precondition(pin.recognition==nil && pin.recognitionTicket==nil && !pin.closed && pin.editor==nil && !pin.preparingEditor)
+                precondition(pin.recognition==nil && !pin.closed && pin.editor==nil && !pin.preparingEditor)
                 precondition(pin.window.frame==before && pin.transform==transform && pin.image === source && !pin.window.isVisible && !pin.window.hidesOnDeactivate,
                     "Direct text copy never hides, replaces or presents pin windows or creates editing tools")
                 if case .success(let text)=result,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
@@ -568,14 +568,14 @@ import AppKit
         for action in 0..<3 {
             let queue=DispatchQueue(label:"pin-ocr-cancellation"),gate=DispatchSemaphore(value:0)
             queue.async { _=gate.wait(timeout:.now()+4) }
-            let pin=PinEntry(image:source,frame:frame,queue:queue,clipboard:board,textRecognizer:{_,_ in "STALE"})
+            let pin=PinEntry(image:source,frame:frame,queue:queue,clipboard:board,textRecognizer:{_ in "STALE"})
             defer { pin.dispose() }
             board.clearContents();board.setString("KEEP",forType:.string);let previous=board.changeCount
             pin.copyRecognizedText();precondition(pin.recognition != nil)
             if action==0 { pin.dispose() }
             else if action==1 { pin.perform(.horizontal) }
             else { precondition((pin.window.contentView as! PinView).performKeyEquivalent(with:key(pin,copyText:false))) }
-            precondition(pin.recognition==nil && pin.recognitionTicket==nil)
+            precondition(pin.recognition==nil)
             gate.signal()
             let drained=DispatchSemaphore(value:0);queue.async {drained.signal()};precondition(drained.wait(timeout:.now()+4) == .success)
             let deadline=Date().addingTimeInterval(4)
@@ -584,24 +584,68 @@ import AppKit
             if action==2 { precondition(board.data(forType:.png) != nil && board.string(forType:.string)==nil,"Explicit image copy wins over pending OCR") }
             else { precondition(board.changeCount==previous && board.string(forType:.string)=="KEEP","Closed/changed pins cannot receive stale OCR clipboard writes") }
         }
+        // Simulate a system analyzer that delivers a result even after cancellation.
+        do {
+            @MainActor final class PendingText {
+                var reply: CheckedContinuation<String, Never>?
+                var finished = false
+                func wait() async -> String {
+                    let text = await withCheckedContinuation { reply = $0 }
+                    precondition(Task.isCancelled)
+                    finished = true
+                    return text
+                }
+            }
+            let pending = PendingText()
+            let pin = PinEntry(image:source,frame:frame,queue:DispatchQueue(label:"ocr-late-reply"),clipboard:board,
+                               textRecognizer:{ _ in await pending.wait() })
+            defer { pin.dispose() }
+            board.clearContents()
+            let previous = board.changeCount
+            pin.copyRecognizedText()
+            let deadline = Date().addingTimeInterval(4)
+            while pending.reply == nil && Date() < deadline { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
+            precondition(pending.reply != nil)
+            pin.hide()
+            pending.reply?.resume(returning:"STALE")
+            while !pending.finished && Date() < deadline { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
+            RunLoop.current.run(until:Date().addingTimeInterval(0.03))
+            precondition(pending.finished && pin.recognition == nil && board.changeCount == previous)
+        }
         print("PASS pin OCR lifecycle: native right-menu/Shift-Command-C, exact displayed orientation, single flight, empty/error preservation, close/transform/image-copy cancellation and intact pin lifecycle; isolated clipboard only")
-        // The default Vision revision can compile ANE models on first use. This separate
-        // opt-in integration check must not gate deterministic offscreen UI fixtures.
+        // Run the system OCR engines separately from deterministic offscreen fixtures.
         if ProcessInfo.processInfo.environment["MACOSX_PIN_OCR_REAL_VISION"] == "1" {
             let context=CaptureRaster.context(width:600,height:160)!
             context.setFillColor(CGColor(gray:1,alpha:1));context.fill(CGRect(x:0,y:0,width:600,height:160))
-            CaptureClipboard.drawText("PIN OCR 123",size:42,in:CGRect(x:20,y:45,width:560,height:70),context:context)
-            let pin=PinEntry(image:context.makeImage()!,frame:frame,queue:DispatchQueue(label:"pin-ocr-real-vision"),clipboard:board)
+            CaptureClipboard.drawText("文字提取 PIN OCR 123",size:42,in:CGRect(x:20,y:45,width:560,height:70),context:context)
+            let image = context.makeImage()!
+            let domain = "cc.anjing.macos-x.ocr-fixture.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName:domain)!
+            defer { defaults.removePersistentDomain(forName:domain) }
+            let editor = CaptureEditor(image:image,selectionFrame:CGRect(x:0,y:0,width:600,height:160),
+                                       defaults:defaults,clipboard:board)
+            var closes = 0
+            editor.onClose = { closes += 1 }
+            let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:0,
+                windowNumber:editor.window.windowNumber,context:nil,characters:"t",charactersIgnoringModifiers:"t",isARepeat:false,keyCode:17)!
+            board.clearContents()
+            let firstStart = ProcessInfo.processInfo.systemUptime
+            precondition(editor.handleSelectionKey(event))
+            let firstDeadline = Date().addingTimeInterval(120)
+            while closes == 0 && Date() < firstDeadline { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
+            let first = board.string(forType:.string) ?? ""
+            precondition(closes == 1 && !editor.window.isVisible && first.contains("文字") && first.contains("123"))
+            print("PASS real F1 OCR: Command-T copied mixed text and closed once, ms",Int((ProcessInfo.processInfo.systemUptime-firstStart)*1000))
+            let pin=PinEntry(image:image,frame:frame,queue:DispatchQueue(label:"pin-ocr-real"),clipboard:board)
             defer {pin.dispose()}
-            var visionStatuses=[String]();pin.onStatus={visionStatuses.append($0)}
-            board.clearContents();pin.copyRecognizedText()
+            board.clearContents()
+            let pinStart = ProcessInfo.processInfo.systemUptime
+            pin.copyRecognizedText()
             let deadline=Date().addingTimeInterval(120)
             while pin.recognition != nil && Date()<deadline { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
             let recognized=board.string(forType:.string) ?? ""
-            print("Synthetic production Vision state:",pin.recognition != nil,pin.closed,pin.editor != nil,String(reflecting:recognized),visionStatuses)
-            precondition(pin.recognition==nil && recognized.contains("PIN") && recognized.contains("123") && pin.editor==nil && !pin.closed,
-                "Production local Vision reads synthetic text through the direct pin action without capture, network or new windows")
-            print("PASS real local Vision: production pin action reads synthetic PIN OCR 123, no capture or live windows")
+            precondition(pin.recognition==nil && recognized.contains("文字") && recognized.contains("PIN") && recognized.contains("123") && pin.editor==nil && !pin.closed)
+            print("PASS real F3 OCR: mixed text copied with pin intact, ms",Int((ProcessInfo.processInfo.systemUptime-pinStart)*1000))
         }
     }
     static func verifyNumberTransformsFixture() {
@@ -690,9 +734,37 @@ import AppKit
 }
 
 @main struct EditorRegression {
+    @MainActor static func verifyOCRRouting() {
+        var finished = false
+        Task { @MainActor in
+            do {
+                for value in ["text", ""] {
+                    let result = try await CaptureTextRecognition.extract(primary: { value }, fallback: {
+                        preconditionFailure("Success and blank images must never start a second model")
+                    })
+                    precondition(result == value)
+                }
+                let recovered = try await CaptureTextRecognition.extract(primary: { throw CaptureFailure.unavailable },
+                                                                          fallback: { "fallback" })
+                precondition(recovered == "fallback")
+                _ = try await CaptureTextRecognition.extract(primary: { throw CancellationError() }, fallback: {
+                    preconditionFailure("A cancelled action must not start fallback OCR")
+                })
+                preconditionFailure("Cancellation must propagate")
+            } catch is CancellationError {
+                finished = true
+            } catch { preconditionFailure("Unexpected OCR routing error") }
+        }
+        let deadline = Date().addingTimeInterval(4)
+        while !finished && Date() < deadline { RunLoop.current.run(until:Date().addingTimeInterval(0.01)) }
+        precondition(finished)
+        print("PASS OCR routing: success, blank image, service error, cancellation")
+    }
+
     @MainActor static func main() {
         setbuf(stdout,nil)
         _ = NSApplication.shared; NSApp.setActivationPolicy(.prohibited)
+        verifyOCRRouting()
         CaptureCanvas.verifyLiveMosaicFixture()
         PinEntry.verifyNumberTransformsFixture()
         PinEntry.verifyTextCopyFixture()
@@ -889,7 +961,7 @@ import AppKit
         let region = CGRect(x: 20, y: 40, width: 100, height: 80)
         let copyBoard = NSPasteboard.withUniqueName()
         for ocr in [true,false] {
-            let pending = CaptureEditor(image: image,selectionFrame: region,defaults: defaults,clipboard: copyBoard,textRecognizer: { _,_ in "late" })
+            let pending = CaptureEditor(image: image,selectionFrame: region,defaults: defaults,clipboard: copyBoard,textRecognizer: { _ in "late" })
             pending.verifyNewerClipboard(copyBoard, ocr: ocr)
         }
         for action in 0..<5 {
@@ -900,18 +972,18 @@ import AppKit
         pinCopy.verifyCopyExitFixture(board: copyBoard,action: 1)
         for keyboard in [true,false] {
             for result: Result<String, Error> in [.success("OCR TEXT"),.success("  \n"),.failure(CaptureFailure.unavailable)] {
-                let ocr = CaptureEditor(image: image,selectionFrame: region,defaults: defaults,clipboard: copyBoard,textRecognizer: { _,_ in try result.get() })
+                let ocr = CaptureEditor(image: image,selectionFrame: region,defaults: defaults,clipboard: copyBoard,textRecognizer: { _ in try result.get() })
                 ocr.verifyRecognitionFixture(board: copyBoard,result: result,keyboard: keyboard)
             }
         }
         for trigger in 0..<3 {
             for result:Result<String,Error> in [.success("PIN OCR TEXT"),.success(" \n"),.failure(CaptureFailure.unavailable)] {
-                let pinOCR=CaptureEditor(image:image,selectionFrame:region,editingPin:true,defaults:defaults,clipboard:copyBoard,textRecognizer:{_,_ in try result.get()})
+                let pinOCR=CaptureEditor(image:image,selectionFrame:region,editingPin:true,defaults:defaults,clipboard:copyBoard,textRecognizer:{_ in try result.get()})
                 pinOCR.verifyPinRecognitionFixture(board:copyBoard,result:result,trigger:trigger)
             }
         }
         print("PASS pinned-editor OCR: button/6/Shift-Command-C, success/empty/failure, persistent desktop panels, hidden owner cannot show tools, exactly-once close; F1 behavior separate")
-        let cancelledOCR = CaptureEditor(image: image,selectionFrame: region,defaults: defaults,clipboard: copyBoard,textRecognizer: { _,_ in "LATE" })
+        let cancelledOCR = CaptureEditor(image: image,selectionFrame: region,defaults: defaults,clipboard: copyBoard,textRecognizer: { _ in "LATE" })
         cancelledOCR.verifyRecognitionFixture(board: copyBoard,result: .success("LATE"),keyboard: true,cancel: true)
         copyBoard.releaseGlobally()
         print("PASS OCR lifecycle: Command-T/button, pending text, plain clipboard text, close after success, empty/error retry and cancellation")

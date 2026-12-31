@@ -2,7 +2,6 @@ import MacOSXCore
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
-@preconcurrency import Vision
 
 @MainActor
 final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
@@ -115,11 +114,11 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
     private var recognitionButton: CaptureToolButton!
     private var colorPopover: NSPopover?
     private var wheelRemainder: CGFloat = 0
-    private var recognition: VNRecognizeTextRequest?
+    private var recognition: CaptureTextRecognition.Job?
     private let editingPin: Bool
     private let defaults: UserDefaults
     private let clipboard: NSPasteboard
-    private let textRecognizer: (CGImage, VNRecognizeTextRequest) throws -> String
+    private let textRecognizer: CaptureTextRecognition.Recognizer
     private let presentWindow: ((NSWindow, Bool) -> Void)?
     private var colorIndex: Int
     var onApply: ((CGImage) -> Void)?
@@ -150,7 +149,7 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
     var onReselect: (() -> Void)?
     var colorAtPointer: ((Bool) -> String?)?
 
-    init(image: CGImage, selectionFrame: CGRect? = nil, editingPin: Bool = false, defaults: UserDefaults = .standard, clipboard: NSPasteboard = .general, textRecognizer: @escaping (CGImage, VNRecognizeTextRequest) throws -> String = CaptureTextRecognition.recognize, presentWindow: ((NSWindow, Bool) -> Void)? = nil) {
+    init(image: CGImage, selectionFrame: CGRect? = nil, editingPin: Bool = false, defaults: UserDefaults = .standard, clipboard: NSPasteboard = .general, textRecognizer: @escaping CaptureTextRecognition.Recognizer = CaptureTextRecognition.recognize, presentWindow: ((NSWindow, Bool) -> Void)? = nil) {
         self.editingPin = editingPin
         self.defaults = defaults
         self.clipboard = clipboard
@@ -543,34 +542,24 @@ final class CaptureEditor: NSObject, NSWindowDelegate, NSTextViewDelegate {
         guard !closed, !exporting, recognition == nil else { return }
         finishText(commit: true)
         canvas.commitDraft()
-        let request = CaptureTextRecognition.request(), base = canvas.base, marks = annotations, lifetime = lifetime, recognize = textRecognizer
+        let job = CaptureTextRecognition.Job(), base = canvas.base, marks = annotations, lifetime = lifetime
         let clipboardRevision = clipboard.changeCount
-        recognition = request; recognitionButton.isEnabled = false
+        recognition = job; recognitionButton.isEnabled = false
         showStatus(AppLanguage.text("正在提取文字…"))
-        queue.async { [weak self] in
-            let result: Result<String, Error> = autoreleasepool {
-                guard lifetime.valid else { return .failure(CaptureFailure.cancelled) }
-                return Result {
-                    guard let image = CaptureAnnotationRenderer.render(base: base, annotations: marks, isCurrent: { lifetime.valid }) else {
-                        throw CaptureFailure.cancelled
-                    }
-                    guard lifetime.valid else { throw CaptureFailure.cancelled }
-                    return try recognize(image, request)
-                }
-            }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, !self.closed, lifetime.valid, self.recognition === request else { return }
-                self.recognition = nil; self.recognitionButton.isEnabled = true
-                switch result {
-                case .success(let text) where !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
-                    guard self.clipboard.changeCount == clipboardRevision else { self.showStatus(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
-                    self.clipboard.clearContents()
-                    guard self.clipboard.setString(text, forType: .string) else { self.showStatus(AppLanguage.text("复制失败")); return }
-                    self.showStatus(AppLanguage.text("文字已复制"))
-                    if !self.editingPin { self.close() }
-                case .success: self.showStatus(AppLanguage.text("未识别到文字"))
-                case .failure: self.showStatus(AppLanguage.text("文字提取失败，请重试"))
-                }
+        job.start(on: queue, render: { ticket in
+            CaptureAnnotationRenderer.render(base: base, annotations: marks, isCurrent: { lifetime.valid && ticket.valid })
+        }, recognize: textRecognizer) { [weak self] job, result in
+            guard let self, !self.closed, lifetime.valid, self.recognition === job else { return }
+            self.recognition = nil; self.recognitionButton.isEnabled = true
+            switch result {
+            case .success(let text) where !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+                guard self.clipboard.changeCount == clipboardRevision else { self.showStatus(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
+                self.clipboard.clearContents()
+                guard self.clipboard.setString(text, forType: .string) else { self.showStatus(AppLanguage.text("复制失败")); return }
+                self.showStatus(AppLanguage.text("文字已复制"))
+                if !self.editingPin { self.close() }
+            case .success: self.showStatus(AppLanguage.text("未识别到文字"))
+            case .failure: self.showStatus(AppLanguage.text("文字提取失败，请重试"))
             }
         }
     }

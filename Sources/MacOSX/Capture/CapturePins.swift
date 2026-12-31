@@ -1,7 +1,6 @@
 import MacOSXCore
 import AppKit
 import UniformTypeIdentifiers
-@preconcurrency import Vision
 
 @MainActor
 final class CapturePins {
@@ -134,9 +133,8 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
     private let view: PinView
     private let queue: DispatchQueue
     private let clipboard: NSPasteboard
-    private let textRecognizer: (CGImage, VNRecognizeTextRequest) throws -> String
-    private var recognition: VNRecognizeTextRequest?
-    private var recognitionTicket: CaptureImageService.Ticket?
+    private let textRecognizer: CaptureTextRecognition.Recognizer
+    private var recognition: CaptureTextRecognition.Job?
     private var qrPreview: CapturePinQR?
     private var transform = CapturePinTransform()
     private var baseSize: CGSize
@@ -161,7 +159,7 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
     }
     var recovery: CapturePinRecovery { .image(snapshot) }
 
-    init(image: CGImage, frame: CGRect?, queue: DispatchQueue, clipboard: NSPasteboard = .general, textRecognizer: @escaping (CGImage, VNRecognizeTextRequest) throws -> String = CaptureTextRecognition.recognize, presentWindow: ((NSWindow, Bool) -> Void)? = nil, defaults: UserDefaults = .standard) {
+    init(image: CGImage, frame: CGRect?, queue: DispatchQueue, clipboard: NSPasteboard = .general, textRecognizer: @escaping CaptureTextRecognition.Recognizer = CaptureTextRecognition.recognize, presentWindow: ((NSWindow, Bool) -> Void)? = nil, defaults: UserDefaults = .standard) {
         self.presentWindow = presentWindow
         self.defaults = defaults
         self.image = image; view = PinView(image: image); self.queue = queue; self.clipboard = clipboard; self.textRecognizer = textRecognizer
@@ -328,7 +326,7 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
     private func cancelRecognition() {
         qrPreview?.dismiss()
         guard let request=recognition else { return }
-        request.cancel(); recognition=nil; recognitionTicket?.cancel();recognitionTicket=nil
+        request.cancel(); recognition=nil
         if !closed { onStatus?(AppLanguage.text("已取消文字提取")) }
     }
     @objc private func recognizeQR() {
@@ -342,29 +340,23 @@ private final class PinEntry: NSObject, NSWindowDelegate, CapturePinnedItem {
     @objc private func copyRecognizedText() {
         guard !closed,!exporting,!preparingEditor,editor == nil,recognition == nil else { return }
         qrPreview?.dismiss()
-        let request=CaptureTextRecognition.request(), original=image, transform=transform, lifetime=lifetime, recognize=textRecognizer
-        let ticket=CaptureImageService.Ticket();recognitionTicket=ticket
+        let job = CaptureTextRecognition.Job(), original = image, transform = transform, lifetime = lifetime
         let clipboardRevision = clipboard.changeCount
-        recognition=request; onStatus?(AppLanguage.text("正在提取文字…"))
-        queue.async { [weak self] in
-            let result:Result<String,Error> = autoreleasepool {
-                Result {
-                    guard lifetime.valid,ticket.valid,let image=transform.render(original),ticket.valid else { throw CaptureFailure.cancelled }
-                    return try recognize(image,request)
-                }
-            }
-            DispatchQueue.main.async { [weak self] in
-                guard let self,!self.closed,lifetime.valid,ticket.valid,self.recognition === request else { return }
-                self.recognition=nil;self.recognitionTicket=nil
-                switch result {
-                case .success(let text) where !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty:
-                    guard self.clipboard.changeCount == clipboardRevision else { self.onStatus?(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
-                    self.clipboard.clearContents()
-                    let copied = self.clipboard.setString(text,forType:.string)
-                    self.onStatus?(copied ? AppLanguage.text("文字已复制") : AppLanguage.text("复制失败"))
-                case .success: self.onStatus?(AppLanguage.text("未识别到文字"))
-                case .failure: self.onStatus?(AppLanguage.text("文字提取失败，请重试"))
-                }
+        recognition = job; onStatus?(AppLanguage.text("正在提取文字…"))
+        job.start(on: queue, render: { ticket in
+            guard lifetime.valid, ticket.valid else { return nil }
+            return transform.render(original)
+        }, recognize: textRecognizer) { [weak self] job, result in
+            guard let self, !self.closed, lifetime.valid, self.recognition === job else { return }
+            self.recognition = nil
+            switch result {
+            case .success(let text) where !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty:
+                guard self.clipboard.changeCount == clipboardRevision else { self.onStatus?(AppLanguage.text("剪贴板已更新，请重新复制。")); return }
+                self.clipboard.clearContents()
+                let copied = self.clipboard.setString(text,forType:.string)
+                self.onStatus?(copied ? AppLanguage.text("文字已复制") : AppLanguage.text("复制失败"))
+            case .success: self.onStatus?(AppLanguage.text("未识别到文字"))
+            case .failure: self.onStatus?(AppLanguage.text("文字提取失败，请重试"))
             }
         }
     }
