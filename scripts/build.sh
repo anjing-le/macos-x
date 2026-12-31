@@ -291,8 +291,9 @@ fi
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 
 # The executable must load its embedded framework through an app-relative rpath.
-[[ "$compat" == true ]] || /usr/bin/otool -L "$app/Contents/MacOS/MacOSX" | /usr/bin/grep -q '@rpath/Sparkle.framework/'
-/usr/bin/otool -l "$app/Contents/MacOS/MacOSX" | /usr/bin/grep -q '@executable_path/../Frameworks'
+# Drain otool's output: an early grep -q exit can break its pipe under pipefail.
+[[ "$compat" == true ]] || /usr/bin/otool -L "$app/Contents/MacOS/MacOSX" | /usr/bin/grep -F '@rpath/Sparkle.framework/' >/dev/null
+/usr/bin/otool -l "$app/Contents/MacOS/MacOSX" | /usr/bin/grep -F '@executable_path/../Frameworks' >/dev/null
 echo "Built: $app (version $version, build $build_number, OTA=$updates_enabled)"
 if [[ "$sign_identity" == - ]]; then
     echo "Local ad hoc signature only; this build is not Developer ID signed or notarized."
